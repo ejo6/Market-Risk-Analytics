@@ -18,18 +18,15 @@ We hit this enpoint to grab the following tuple response: `(date,open,high,low,c
 ## Overall data flow
 A preliminary design choice was to not write this in C++, since most of the time is spend waiting on I/O (API endpoitns, as well as on-device I/O which is already well optimized in python). Future A/B testing for python vs. C++ will see if there is significant differences.
 
-Will write this mermaid soon:
+### High Level Overview
 
-```
-                 ┌-------------- meta.sqlite ---------------┐
-                 | watermarks - ingest_runs - ingest_issues |
-                 └------▲---------------------------▲-------┘
-                  read  |                           | advance (LAST)
-symbols -> 1 fetch -> 2 save raw file -> 3 parse -> 4 validate -> 5 normalize -> 6 write to lake
-           (HTTP)     raw/…/*.json       Arrow     fail = set      bars, incl.     Parquet,
-                      never changed      table     aside           div_cash +      new or changed
-                                                                   split_factor    rows only
-```
+![Pipeline-HLO](diagrams/MRA-Data-HLO.drawio.png)
+
+---
+
+### Tooling 
+
+![Pipeline-Tooling](diagrams/MRA-Data-Tooling.drawio.png)
 
 ## Ingestion Module
 For now, the ingestion module will live in `python/mra/ingest`.
