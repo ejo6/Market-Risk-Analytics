@@ -50,6 +50,42 @@ from b
 where prev_close is not null
 """
 
+# Daily realized variance proxy from OHLC, in variance units (a 1% daily move is 0.0001).
+# Garman-Klass for the trading session plus the squared overnight gap:
+#   overnight = ln(split * (open + div) / prev_close)   adjusted like returns_daily
+#   hl        = ln(high / low)
+#   co        = ln(close / open)
+#   rv        = overnight^2 + 0.5 hl^2 - (2 ln 2 - 1) co^2
+# hl and co compare prices from the same day, so splits cancel out of them. Only the
+# overnight term spans two bars, so only it needs the split factor and dividend.
+# bad_range marks bars whose prices can't be right (high below open or close, low above
+# them, or a price <= 0). rv is NULL there; readers choose the fallback.
+RV_DAILY="""
+create or replace macro rv_daily(as_of := null) as table
+with b as (
+    select symbol, date, open, high, low, close, div_cash, split_factor,
+           lag(close) over w as prev_close
+    from bars_asof(as_of := as_of)
+    window w as (partition by symbol order by date)
+),
+checked as (
+    select *,
+           coalesce(low <= 0
+                    or high < greatest(open, close)
+                    or low > least(open, close), true) as bad_range
+    from b
+    where prev_close is not null
+)
+select symbol, date,
+       case when not bad_range then
+             pow(ln(split_factor * (open + div_cash) / prev_close), 2)
+           + 0.5 * pow(ln(high / low), 2)
+           - (2 * ln(2) - 1) * pow(ln(close / open), 2)
+       end as rv,
+       bad_range
+from checked
+"""
+
 
 def register_views(conn: duckdb.DuckDBPyConnection, paths: DataPaths) -> None:
     """Define the lake's views on this connection. Safe to call repeatedly.
@@ -66,3 +102,4 @@ def register_views(conn: duckdb.DuckDBPyConnection, paths: DataPaths) -> None:
     conn.execute(BARS_ASOF.format(bars=bars))  # must come first: the others call it
     conn.execute(CORPORATE_ACTIONS)
     conn.execute(RETURNS_DAILY)
+    conn.execute(RV_DAILY)
