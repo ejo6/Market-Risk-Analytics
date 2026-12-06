@@ -14,6 +14,7 @@
 #include "mra/models/registry.hpp"
 #include "mra/portfolio.hpp"
 #include "mra/version.hpp"
+#include "mra/features.hpp"
 
 namespace py = pybind11;
 
@@ -64,9 +65,10 @@ PYBIND11_MODULE(_core, m) {
               const auto& r = mra::default_registry();
               if (family == "covariance") return list_infos(r.covariance);
               if (family == "tail_risk") return list_infos(r.tail_risk);
+              if (family == "vol_forecast") return list_infos(r.vol_forecast);
               throw std::invalid_argument("unknown model family: '" + family + "'");
           },
-          py::arg("family"), "Models in a family ('covariance' or 'tail_risk').");
+          py::arg("family"), "Models in a family ('covariance', 'tail_risk', or vol_forecast).");
 
     // Returns are copied into Eigen's column-major layout if numpy hands us a
     // row-major (C-order) array; that's one O(T*N) copy, negligible next to
@@ -96,11 +98,35 @@ PYBIND11_MODULE(_core, m) {
           py::arg("returns"), py::arg("model") = "historical",
           "One-day VaR and ES of a return series, as positive loss fractions.");
 
+    // ---- volatility forecasting ----
+    m.def("vol_forecast",
+          [](const mra::VectorRef& returns, const mra::VectorRef& rv, const std::string& model,
+             const py::kwargs& kw) {
+              auto forecaster = mra::default_registry().vol_forecast.create(model, to_params(kw));
+              py::gil_scoped_release release;
+              return forecaster->forecast(returns, rv);
+          },
+          py::arg("returns"), py::arg("rv"), py::arg("model") = "ewma",
+          "Average daily variance over the next days, forecast at every row of one asset.");
+
+    m.def("har_features",
+          [](const mra::VectorRef& returns, const mra::VectorRef& rv) {
+              py::gil_scoped_release release;
+              return mra::har_features(returns, rv);
+          },
+          py::arg("returns"), py::arg("rv"),
+          "T x 4 HAR features of one asset; warm-up rows are NaN.");    
+
     // ---- portfolio ----
     m.def("portfolio_volatility", &mra::portfolio_volatility, py::arg("weights"), py::arg("cov"),
           "Daily portfolio volatility sqrt(w' S w).");
     m.def("risk_contributions", &mra::risk_contributions, py::arg("weights"), py::arg("cov"),
           "Euler risk contributions; they sum to portfolio volatility.");
+    m.def("correlation", &mra::correlation, py::arg("cov"),
+          "Correlation matrix of a covariance matrix; the diagonal is exactly 1.");
+    m.def("vol_scaled_covariance", &mra::vol_scaled_covariance, py::arg("sigma"), py::arg("corr"),
+          "Covariance diag(sigma) R diag(sigma) from volatilities and a correlation matrix.");
+
 
     // ---- drawdown ----
     py::class_<mra::DrawdownStats>(m, "DrawdownStats")

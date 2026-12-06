@@ -52,4 +52,31 @@ Vector risk_contributions(const VectorRef& weights, const MatrixRef& cov) {
     return weights.cwiseProduct(Sw) / sigma_p;
 }
 
+Matrix correlation(const MatrixRef& cov) {
+    if (cov.rows() != cov.cols()) throw std::invalid_argument("covariance must be square");
+    const Vector variance = cov.diagonal();
+    if (!(variance.array() > 0.0).all()) {
+        throw std::invalid_argument("every asset needs positive variance to have a correlation");
+    }
+
+    // R_ij = S_ij / (sigma_i sigma_j)
+    const Vector inverse_sigma = variance.array().sqrt().inverse();
+    Matrix corr = inverse_sigma.asDiagonal() * cov * inverse_sigma.asDiagonal();
+    corr.diagonal().setOnes();  // exactly 1, not 1 +- rounding
+    return corr;
+}
+
+Matrix vol_scaled_covariance(const VectorRef& sigma, const MatrixRef& corr) {
+    if (corr.rows() != corr.cols()) throw std::invalid_argument("correlation must be square");
+    if (sigma.size() != corr.rows()) {
+        throw std::invalid_argument("sigma and correlation have different sizes");
+    }
+    if (!(sigma.array() >= 0.0).all()) {  // also rejects NaN
+        throw std::invalid_argument("volatilities must be >= 0");
+    }
+
+    // S_ij = sigma_i R_ij sigma_j
+    return sigma.asDiagonal() * corr * sigma.asDiagonal();
+}
+
 }  // namespace mra

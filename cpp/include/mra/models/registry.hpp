@@ -102,6 +102,7 @@ private:
 struct ModelRegistry {
     Registry<CovarianceModel> covariance;
     Registry<TailRiskModel> tail_risk;
+    Registry<VolForecastModel> vol_forecast;
 };
 
 // Adds the built-in models to a registry.
