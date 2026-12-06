@@ -6,7 +6,7 @@ A self hosted platform for market risk and portfolio analytics. It pulls EOD mar
 
 **Bring your own keys:** the project ships the pipeline, not the data. You supply your own provider API key (Tiingo to start) and build your own dataset locally.
 
-> Status: early development. The build, Python bindings, and data-directory layout are in place; ingestion and analytics are in progress.
+> Status: mid-development, the data ingestion pipeline, core analytics, and learned analytics have been implemented.
 
 ## Layout
 
@@ -23,7 +23,7 @@ A self hosted platform for market risk and portfolio analytics. It pulls EOD mar
 - `main`: Self explanatory, main branch
 - `develop`: Main develop branch, features in test go here (probably the most up to date version)
 - `data/*`: All data ingestion and pipleine development
-- `inference/*`: All model training
+- `model/*`: All model training
 - `feature/*`: All other feature branches
 
 ## Requirements
