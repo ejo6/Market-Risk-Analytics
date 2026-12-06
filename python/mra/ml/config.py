@@ -24,6 +24,7 @@ class VolForecastConfig:
     refit_every_days: int       # rows each fit forecasts before the next refit
     stress_quantile: float      # rows at or above this per-asset quantile of realized variance count as stress
     models: tuple[ModelSpec, ...]  # run order: the first model is the baseline the others are tested against
+    gate_max_p_value: float = 0.05  # a challenger replaces the champion only if it wins with p below this
 
     def __post_init__(self) -> None:
         if not self.symbols:
@@ -41,6 +42,8 @@ class VolForecastConfig:
         names = [m.name for m in self.models]
         if len(set(names)) != len(names):
             raise ValueError(f"each model may appear once in [[models]], got {names}")
+        if not 0 < self.gate_max_p_value < 1:
+            raise ValueError(f"gate.max_p_value must be between 0 and 1")
 
 
 def load_config(path: str | Path) -> VolForecastConfig:
@@ -61,4 +64,5 @@ def load_config(path: str | Path) -> VolForecastConfig:
         refit_every_days=wf["refit_every_days"],
         stress_quantile=wf["stress_quantile"],
         models=tuple(models),
+        gate_max_p_value=raw.get("gate", {}).get("max_p_value", 0.05)
     )

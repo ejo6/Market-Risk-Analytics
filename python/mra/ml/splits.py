@@ -29,6 +29,13 @@ class Fold:
     def test(self) -> slice:
         return slice(self.start, self.stop)
 
+    @classmethod
+    def final(cls, n_rows: int) -> Fold:
+        """The production refit: every row is history and nothing is left to test.
+        Fitting on this fold gives the parameters a registered model version serves.
+        """
+        return cls(start=n_rows, stop=n_rows)
+
     def labeled(self, horizon: int) -> slice:
         """Rows whose h-day target was fully observed at refit time. Use for models fitted
         on targets (HAR, LightGBM).

@@ -25,4 +25,20 @@ namespace mra {
 // contributions still sum to sigma_p.
 [[nodiscard]] Vector risk_contributions(const VectorRef& weights, const MatrixRef& cov);
 
+// Correlation matrix of a covariance matrix: R = D^-1 S D^-1, D = diag(sqrt(S_ii)).
+// The diagonal is exactly 1. Every asset needs positive variance: a constant
+// series has no correlation with anything, so that throws.
+[[nodiscard]] Matrix correlation(const MatrixRef& cov);
+
+// Covariance from per-asset volatilities and a correlation matrix:
+//   S = D R D,   D = diag(sigma)
+// How a volatility forecast becomes a portfolio forecast: forecast each asset's
+// sigma (vol_forecast, square root of its variance), take correlations from a
+// covariance estimator (ewma, ledoit_wolf) through correlation(), and recombine.
+// Then portfolio_volatility and risk_contributions work unchanged on the result.
+// Correlations move more slowly than volatilities, so this split spends the
+// forecasting effort where it pays.
+// sigma: N daily volatilities, >= 0. corr: N x N correlation matrix.
+[[nodiscard]] Matrix vol_scaled_covariance(const VectorRef& sigma, const MatrixRef& corr);
+
 }  // namespace mra

@@ -36,4 +36,25 @@ public:
     [[nodiscard]] virtual TailRisk estimate(const VectorRef& returns) const = 0;
 };
 
+// Forecasts the variance of ONE asset over the next days, at every row
+//
+// returns: T simple daily returns. rv: T daily variance proxies (the lake's
+// rv_daily), strictly positive. Both oldest first and aligned by row.
+// Result: T-vector; entry t is the AVERAGE DAILY VARIANCE over days t+1 .. t+h,
+// forecast at the close of day t from rows 0 .. t. Variance, not volatility:
+// take the square root (and annualize) at the end, as with every other output.
+//
+// The whole path comes back, not just the last entry: walk-forward evaluation
+// scores every row, and Filtered Historical Simulation needs the history to
+// standardize past returns. Today's forecast is the last entry.
+//
+// The horizon h is part of the model, not an argument: GJR-GARCH takes it as a
+// parameter, and HAR's fitted coefficients already belong to one horizon.
+class VolForecastModel {
+public:
+    virtual ~VolForecastModel() = default;
+
+    [[nodiscard]] virtual Vector forecast(const VectorRef& returns, const VectorRef& rv) const = 0;
+};
+
 }  // namespace mra

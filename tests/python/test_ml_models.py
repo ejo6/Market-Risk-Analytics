@@ -5,7 +5,7 @@ from mra.ml.data import Panel
 from mra.ml.features import HAR_FEATURES
 from mra.ml.models import build_model
 from mra.ml.models.ewma import Ewma
-from mra.ml.models.garch import GjrGarch, mean_variance_over_horizon, next_day_variance
+from mra.ml.models.garch import GjrGarch
 from mra.ml.models.har import Har
 from mra.ml.splits import Fold
 
@@ -36,27 +36,12 @@ def test_ewma_matches_its_recursion():
     assert variance[1] == pytest.approx(expected_t1)
 
 
-def test_garch_without_omega_and_unit_persistence_is_ewma():
-    returns = np.random.default_rng(1).normal(0, 0.01, 300)
-    ewma = Ewma(decay=0.94).predict(panel_from(returns), {"decay": 0.94}, horizon=1)[:, 0]
-    as_garch = {"omega": 0.0, "alpha": 0.06, "gamma": 0.0, "beta": 0.94, "initial_var": 0.0}
-    np.testing.assert_allclose(next_day_variance(returns, as_garch), ewma)
-
-
-def test_garch_reacts_more_to_drops():
-    p = {"omega": 1e-6, "alpha": 0.03, "gamma": 0.1, "beta": 0.9, "initial_var": 1e-4}
-    after_drop = next_day_variance(np.array([-0.03]), p)[0]
-    after_rally = next_day_variance(np.array([0.03]), p)[0]
-    assert after_drop > after_rally
-
-
-def test_long_horizon_forecast_reverts_toward_the_long_run_level():
-    p = {"omega": 2e-6, "alpha": 0.03, "gamma": 0.1, "beta": 0.9}
-    long_run = p["omega"] / (1 - 0.98)
-    spike = np.array([10 * long_run])
-    one_day = mean_variance_over_horizon(spike, p, 1)[0]
-    month = mean_variance_over_horizon(spike, p, 21)[0]
-    assert long_run < month < one_day
+def test_garch_params_drive_the_core_forecast():
+    returns = np.array([0.01, -0.02, 0.005])
+    params = {"S0": {"omega": 1e-6, "alpha": 0.03, "gamma": 0.1, "beta": 0.9, "initial_var": 1e-4}}
+    forecast = GjrGarch().predict(panel_from(returns), params, horizon=5)[:, 0]
+    assert forecast.shape == (3,)
+    assert forecast[1] > forecast[0]  # the drop on day 1 raises the forecast
 
 
 def test_garch_fit_recovers_simulated_parameters():

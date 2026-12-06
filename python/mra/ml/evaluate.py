@@ -31,6 +31,24 @@ class Score:
     vs_baseline: DieboldMariano | None   # None for the baseline itself
 
 
+@dataclass(frozen=True)
+class HorizonResult:
+    """Every model's out-of-sample record at one horizon, scored on the same dates."""
+
+    horizon: int
+    scores: list[Score]                  # config order: the first is the baseline
+    daily_loss: dict[str, np.ndarray]    # model -> QLIKE averaged across assets, one per scored date
+
+    def score(self, model: str) -> Score:
+        return next(s for s in self.scores if s.model == model)
+
+    def compare(self, model: str, against: str) -> DieboldMariano:
+        """Diebold-Mariano test of `model` against `against`. A negative mean loss
+        difference with a small p-value means `model` is genuinely better.
+        """
+        return diebold_mariano(self.daily_loss[model], self.daily_loss[against], self.horizon)
+
+
 def out_of_sample_forecasts(model: VolModel, panel: Panel, folds: list[Fold], horizon: int) -> np.ndarray:
     """(T, N) forecasts where each fold's rows come from parameters fitted before that
     fold began. NaN outside the test rows.
@@ -42,16 +60,17 @@ def out_of_sample_forecasts(model: VolModel, panel: Panel, folds: list[Fold], ho
     return forecasts
 
 
-def evaluate(config: VolForecastConfig, panel: Panel) -> list[Score]:
+def evaluate(config: VolForecastConfig, panel: Panel) -> list[HorizonResult]:
     models = [build_model(spec.name, spec.options) for spec in config.models]
     folds = walk_forward(panel.n_rows, config.min_train_days, config.refit_every_days)
 
-    scores: list[Score] = []
+    results = []
     for horizon in config.horizons:
         actual = forward_mean(panel.rv, horizon)
         forecasts = {m.name: out_of_sample_forecasts(m, panel, folds, horizon) for m in models}
-        scores += score_horizon(actual, forecasts, horizon, config.stress_quantile)
-    return scores
+        results.append(score_horizon(actual, forecasts, horizon, config.stress_quantile))
+    return results
+
 
 
 def score_horizon(
@@ -59,7 +78,7 @@ def score_horizon(
     forecasts: dict[str, np.ndarray],
     horizon: int,
     stress_quantile: float,
-) -> list[Score]:
+) -> HorizonResult:
     """Score every model on the same rows. The first model in `forecasts` is the baseline."""
     # Only dates where the target and every model's forecast exist, so no model is
     # judged on an easier set of days than another.
@@ -74,14 +93,15 @@ def score_horizon(
     stress = target >= np.quantile(target, stress_quantile, axis=0)
 
     losses = {name: qlike_loss(target, forecast[rows]) for name, forecast in forecasts.items()}
+    daily_loss = {name: loss.mean(axis=1) for name, loss in losses.items()}
     baseline = next(iter(losses))
-    baseline_by_date = losses[baseline].mean(axis=1)
+
 
     scores = []
     for name, loss in losses.items():
         comparison = None
         if name != baseline:
-            comparison = diebold_mariano(loss.mean(axis=1), baseline_by_date, horizon)
+            diebold_mariano(daily_loss[name], daily_loss[baseline], horizon)
         scores.append(Score(
             model=name,
             horizon=horizon,
@@ -91,13 +111,13 @@ def score_horizon(
             calibration=mincer_zarnowitz(target, forecasts[name][rows]),
             vs_baseline=comparison,
         ))
-    return scores
+    return HorizonResult(horizon=horizon, scores=scores, daily_loss=daily_loss)
 
 
-def format_report(scores: list[Score]) -> str:
+def format_report(results: list[HorizonResult]) -> str:
     header = f"{'h':>3}  {'model':<12}{'qlike':>9}{'stress':>9}{'mz slope':>10}{'mz r2':>8}{'vs base':>10}{'p':>8}"
     lines = [header, "-" * len(header)]
-    for s in scores:
+    for s in (score for result in results for score in result.scores):
         vs = s.vs_baseline
         diff = f"{vs.mean_loss_difference:+.4f}" if vs else "baseline"
         p = f"{vs.p_value:.3f}" if vs else ""

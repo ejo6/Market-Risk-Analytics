@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from mra import _core
 from mra.ml.data import Panel
 from mra.ml.splits import Fold
 
@@ -31,3 +32,15 @@ class VolModel(Protocol):
         rows out of it, and Filtered Historical Simulation (FHS) VaR will need the history.
         """
         ...
+
+def core_forecast(panel: Panel, model: str, params_per_asset: list[Params]) -> np.ndarray:
+    """Run a core vol_forecast model on every asset column, with one params dict per
+    asset. Returns (T, N), the shape VolModel.predict promises.
+
+    This is the serving path: the same C++ code the API will run, fed the same params.
+    """
+    columns = [
+        _core.vol_forecast(panel.returns[:, i], panel.rv[:, i], model, **params)
+        for i, params in enumerate(params_per_asset)
+    ]
+    return np.column_stack(columns)

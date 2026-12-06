@@ -3,8 +3,9 @@
     var[t+1] = omega + (alpha + gamma * 1[r_t < 0]) * r_t^2 + beta * var[t]
 
 The model is fitted per asset by maximum likelihood in `arch`, with Student-t innovations
-so fat tails don't distort the estimates. Prediction is a recursion done here and, from
-step 3 on, in the C++ core. That is why the model is stored as plain parameters, not ONNX.
+so fat tails don't distort the estimates. The forecast is the core's "gjr_garch"
+vol_forecast: a recursion over plain parameters, which is why the model is stored as
+numbers, not ONNX.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from mra.ml.data import Panel
-from mra.ml.models.base import Params
+from mra.ml.models.base import Params, core_forecast
 from mra.ml.splits import Fold
 
 # arch's optimizer expects returns in percent. Parameters that scale with variance
@@ -38,12 +39,10 @@ class GjrGarch:
         }
 
     def predict(self, panel: Panel, params: Params, horizon: int) -> np.ndarray:
-        forecasts = np.empty_like(panel.returns)
-        for i, symbol in enumerate(panel.symbols):
-            p = params[symbol]
-            next_day = next_day_variance(panel.returns[:, i], p)
-            forecasts[:, i] = mean_variance_over_horizon(next_day, p, horizon)
-        return forecasts
+        # One fit serves every horizon: the horizon only changes how far the
+        # forecast reverts toward the long-run level.
+        per_asset = [{**params[symbol], "horizon": horizon} for symbol in panel.symbols]
+        return core_forecast(panel, "gjr_garch", per_asset)
 
 
 def fit_gjr_garch(returns: np.ndarray, dist: str) -> Params:
@@ -54,40 +53,17 @@ def fit_gjr_garch(returns: np.ndarray, dist: str) -> Params:
     if result.convergence_flag != 0:
         warnings.warn(f"GJR-GARCH fit did not converge (flag {result.convergence_flag})", stacklevel=2)
 
+    alpha = float(result.params["alpha[1]"])
+    # arch constrains alpha + gamma >= 0 (a drop never lowers variance), but its optimizer
+    # only meets that to ~1e-8. A fit on the bound (GLD: no extra reaction to drops) can
+    # come back slightly past it, which the core rejects, so snap it onto the bound.
+    gamma = max(float(result.params["gamma[1]"]), -alpha)
+
     return {
         "omega": float(result.params["omega"]) / ARCH_SCALE**2,
-        "alpha": float(result.params["alpha[1]"]),
-        "gamma": float(result.params["gamma[1]"]),
+        "alpha": alpha,
+        "gamma": gamma,
         "beta": float(result.params["beta[1]"]),
         # Starting point for the recursion, stored so predict() needs only the params.
         "initial_var": float(np.mean(returns**2)),
     }
-
-
-def next_day_variance(returns: np.ndarray, p: Params) -> np.ndarray:
-    """out[t] = var[t+1], the variance for the next day, known at the close of day t."""
-    out = np.empty_like(returns)
-    variance = p["initial_var"]
-    for t, r in enumerate(returns):
-        shock_weight = p["alpha"] + (p["gamma"] if r < 0 else 0.0)
-        variance = p["omega"] + shock_weight * r * r + p["beta"] * variance
-        out[t] = variance
-    return out
-
-
-def mean_variance_over_horizon(next_day: np.ndarray, p: Params, horizon: int) -> np.ndarray:
-    """Average of the k-step forecasts for k = 1 .. h.
-
-    GJR reverts to long_run = omega / (1 - phi) at rate phi = alpha + beta + gamma/2
-    (gamma/2: half the shocks are negative under a symmetric distribution):
-
-        E_t[var[t+k]] = long_run + phi^(k-1) * (var[t+1] - long_run)
-
-    Averaging k = 1 .. h turns phi^(k-1) into a geometric sum.
-    """
-    phi = p["alpha"] + p["beta"] + p["gamma"] / 2
-    if horizon == 1 or phi >= 1.0:
-        return next_day  # phi >= 1: the fit has no long-run level, so forecast flat like EWMA
-    long_run = p["omega"] / (1.0 - phi)
-    weight_on_today = (1.0 - phi**horizon) / (horizon * (1.0 - phi))
-    return long_run + weight_on_today * (next_day - long_run)

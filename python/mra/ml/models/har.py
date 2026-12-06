@@ -16,7 +16,7 @@ import numpy as np
 
 from mra.ml.data import Panel
 from mra.ml.features import HAR_FEATURES, har_features
-from mra.ml.models.base import Params
+from mra.ml.models.base import Params, core_forecast
 from mra.ml.splits import Fold
 from mra.ml.targets import forward_mean
 
@@ -27,7 +27,7 @@ class Har:
 
     def fit(self, panel: Panel, fold: Fold, horizon: int) -> Params:
         rows = fold.labeled(horizon)  # only targets fully observed at refit time
-        features = har_features(panel.rv, panel.returns)[rows]
+        features = har_features(panel.returns, panel.rv)[rows]
         log_target = np.log(forward_mean(panel.rv, horizon))[rows]
 
         # Pool: every (date, asset) cell becomes one regression row.
@@ -45,9 +45,8 @@ class Har:
         return params
 
     def predict(self, panel: Panel, params: Params, horizon: int) -> np.ndarray:
-        features = har_features(panel.rv, panel.returns)
-        slopes = np.array([params[f"b_{name}"] for name in HAR_FEATURES])
-        log_forecast = params["intercept"] + features @ slopes
-        # exp(E[log y]) is the median of y, which is below its mean. Adding half the
-        # residual variance (log-normal correction) turns it back into a mean forecast.
-        return np.exp(log_forecast + params["resid_var"] / 2)
+        """The core's "har" vol_forecast: exp(intercept + features . slopes + resid_var / 2).
+        Pooled, so every asset gets the same params. The horizon is already in the
+        coefficients, so it is not passed on.
+        """
+        return core_forecast(panel, "har", [params] * len(panel.symbols))

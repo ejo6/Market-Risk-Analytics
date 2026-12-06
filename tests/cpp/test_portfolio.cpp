@@ -61,3 +61,42 @@ TEST_CASE("drawdown of a series that only rises", "[drawdown]") {
     Vector r = Vector::Constant(10, 0.01);
     CHECK(drawdown_stats(r).max_drawdown == 0.0);
 }
+
+
+TEST_CASE("correlation of a known covariance", "[portfolio]") {
+    // cov2: vols 0.2 and 0.1, covariance 0.01 -> correlation 0.01 / (0.2 * 0.1) = 0.5
+    const Matrix r = correlation(cov2());
+    CHECK(r(0, 0) == 1.0);
+    CHECK(r(1, 1) == 1.0);
+    CHECK(r(0, 1) == Approx(0.5));
+    CHECK(r(1, 0) == Approx(0.5));
+}
+
+TEST_CASE("vol_scaled_covariance rebuilds the covariance it came from", "[portfolio]") {
+    const Matrix s = cov2();
+    const Vector sigma = s.diagonal().array().sqrt();
+    CHECK(vol_scaled_covariance(sigma, correlation(s)).isApprox(s, 1e-14));
+}
+
+TEST_CASE("vol_scaled_covariance rescales volatility, keeps correlation", "[portfolio]") {
+    Vector stressed(2);
+    stressed << 0.4, 0.1;  // first asset's vol doubles
+    const Matrix s = vol_scaled_covariance(stressed, correlation(cov2()));
+    CHECK(s(0, 0) == Approx(0.16));
+    CHECK(s(0, 1) == Approx(0.5 * 0.4 * 0.1));
+    CHECK(correlation(s).isApprox(correlation(cov2())));
+}
+
+TEST_CASE("correlation and vol_scaled_covariance reject bad input", "[portfolio]") {
+    Matrix flat = cov2();
+    flat(1, 1) = 0.0;  // a constant series
+    CHECK_THROWS_AS(correlation(flat), std::invalid_argument);
+
+    Vector three(3);
+    three << 0.1, 0.1, 0.1;
+    CHECK_THROWS_AS(vol_scaled_covariance(three, correlation(cov2())), std::invalid_argument);
+
+    Vector negative(2);
+    negative << -0.1, 0.1;
+    CHECK_THROWS_AS(vol_scaled_covariance(negative, correlation(cov2())), std::invalid_argument);
+}
