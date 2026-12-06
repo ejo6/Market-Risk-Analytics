@@ -1,0 +1,33 @@
+# Volatility forecaster: what to forecast, how to test it, which models compete
+
+[data]
+# Every fund here trades from late 2004, so the panel isn't cut short by a young ETF
+# Equities, international, bonds, gold, sectors: different vol regimes for one pooled model.
+symbols = ["SPY", "QQQ", "IWM", "EFA", "TLT", "IEF", "LQD", "GLD", "XLF", "XLE"]
+start = 2005-01-03
+
+[target]
+horizons = [1, 5, 21]   # a day, a week, a month (trading days)
+
+[walk_forward]
+min_train_days = 756    # 3 years of warm-up, so the out-of-sample period starts in early 2008
+refit_every_days = 63   # refit quarterly; 21 (monthly) is closer to production but ~3x slower
+stress_quantile = 0.9   # "stress" = each asset's top 10% of realized-variance days
+
+[gate]
+# mra-train train promotes a challenger over the current champion only if it has lower
+# out-of-sample QLIKE, the Diebold-Mariano p-value is below this, and it is no worse on
+# stress days. Otherwise the champion's model keeps the job, retrained on the new data
+max_p_value = 0.05
+
+# Run order matters: the first model is the baseline every other model is tested against.
+[[models]]
+name = "ewma"
+decay = 0.94
+
+[[models]]
+name = "gjr_garch"
+dist = "t"
+
+[[models]]
+name = "har"

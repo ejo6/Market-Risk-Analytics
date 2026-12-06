@@ -18,6 +18,8 @@ add_library(mra_core
     cpp/src/models/registry.cpp
     cpp/src/models/covariance.cpp
     cpp/src/models/tail_risk.cpp
+    cpp/src/models/vol_forecast.cpp
+    cpp/src/features.cpp
     cpp/src/portfolio.cpp
     cpp/src/drawdown.cpp
     cpp/src/normal.cpp
@@ -47,6 +49,8 @@ if(MRA_BUILD_TESTS)
         tests/cpp/test_tail_risk.cpp
         tests/cpp/test_portfolio.cpp
         tests/cpp/test_normal.cpp
+        tests/cpp/test_features.cpp
+        tests/cpp/test_vol_forecast.cpp
     )
     target_link_libraries(mra_tests PRIVATE mra_core Catch2::Catch2WithMain)
     include(Catch)
