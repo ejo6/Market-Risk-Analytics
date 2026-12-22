@@ -93,7 +93,7 @@ Every model is scored on the same dates at each horizon.
 
 - **HAR wins at every horizon**, overall and on stress days, and the gap is significant. Its edge grows with the horizon: at 21 days it cuts EWMA's loss by about 27% and its stress loss by about 37%.
 - **GJR-GARCH is a clear second.** Mean reversion is what EWMA lacks; the asymmetric response to drops helps on stress days.
-- **EWMA is under-reactive at long horizons** (MZ slope 0.87 at 21d). It can't mean-revert, so after calm stretches it under-forecasts the move back up.
+- **EWMA is over-reactive at long horizons** (MZ slope 0.87 at 21d; below 1 means its highs are too high and its lows too low). It can't mean-revert, so it carries today's level a full month forward: too low after calm stretches, too high after spikes.
 - 21-day p-values are larger because overlapping monthly targets leave fewer independent observations.
 
 ## Registry and promotion gate
@@ -157,7 +157,8 @@ portfolio       11.8%    12.1%    12.6%
 Reading it:
 
 - Each cell is the **average daily variance over the next h days, annualized**, not the total move over h days (for that, take the daily figure $x\ \sqrt{h}$).
-- **Most assets slope up**: current volatility is below its long-run level and HAR's weekly/monthly terms pull it back up. **QQQ slopes slightly down**: it's already well above its long-run level, so the model expects some calming.
+- **Most assets slope up**: for all ten, the past week was calmer than the past month, and HAR leans more on the monthly average at longer horizons. The pooled coefficients also tilt forecasts up slightly with horizon, even when all three averages are equal. This doesn't mean volatility is below its long-run level: SPY and GLD are above their sample averages (about 19% and 18%) and still slope up.
+- **QQQ is the exception, slightly down at 21d**: it fell 2.6% that day, and the leverage term lifts the 1-day forecast much more than the 21-day one. Without that term QQQ would slope up too (30.0% to 32.9%).
 - **GLD at 26–28% is elevated** for gold (usually around 15%).
 - **Bonds behave as expected**: IEF and LQD around 6–7%, TLT around 11% (longer duration, more volatility).
 - **Portfolio 11.8% vs about 18% average asset volatility**: diversification from bonds and gold, which are weakly or negatively correlated with equities.

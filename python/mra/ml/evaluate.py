@@ -101,7 +101,7 @@ def score_horizon(
     for name, loss in losses.items():
         comparison = None
         if name != baseline:
-            diebold_mariano(daily_loss[name], daily_loss[baseline], horizon)
+            comparison = diebold_mariano(daily_loss[name], daily_loss[baseline], horizon)
         scores.append(Score(
             model=name,
             horizon=horizon,
