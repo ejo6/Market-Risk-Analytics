@@ -48,8 +48,8 @@ Design choices:
 
 **Covariance** (`T x N` returns -> `N x N` matrix)
 
-- **`sample`**: equal weight on every day, divides by `T - 1`. Matches `np.cov`. The baseline.
-- **`ewma`** (`decay`, default 0.94): RiskMetrics. Recent days weigh more, `S_t = λ S_{t-1} + (1 - λ) r_t r_t'`, so it reacts to volatility regimes. Seeded at zero and not demeaned; about 75 days hold 99% of the weight at 0.94.
+- **`sample`**: equal weight on every day, divides by $T - 1$. Matches `np.cov`. The baseline.
+- **`ewma`** (`decay`, default 0.94): RiskMetrics. Recent days weigh more, $S_t = λ S_{t-1} + (1 - λ)(r_t - \mu)(r_t' - \mu)$, so it reacts to volatility regimes. Seeded at zero and not demeaned; about 75 days hold 99% of the weight at 0.94.
 - **`ledoit_wolf`**: blends the sample covariance with a target `μ I` (average variance, zero correlation). The blend weight is picked from the data: more noise means more shrinkage. Use it when `T` is small relative to `N` or the matrix feeds an optimizer. Matches sklearn, which divides by `T`.
 
 **Tail risk** (daily return series -> `{var, es}`)
@@ -59,8 +59,8 @@ Design choices:
 
 **Plain functions**
 
-- **`portfolio_volatility(w, S)`**: `σ_p = √(w' S w)`.
-- **`risk_contributions(w, S)`**: Euler split of `σ_p` across assets, `RC_i = w_i (S w)_i / σ_p`. Sums to `σ_p`; negative for hedges; a zero vector when `σ_p = 0`.
+- **`portfolio_volatility(w, S)`**: $σ_p = \sqrt{(w' S w)}$.
+- **`risk_contributions(w, S)`**: Euler split of $σ_p$ across assets, $RC_i = w_i (S w)_i / σ_p$. Sums to $σ_p$; negative for hedges; a zero vector when $σ_p = 0$.
 - **`drawdown_stats(r)`**: worst peak-to-trough fall of compounded wealth, the peak and trough indices, and the longest stretch below a previous peak. One pass.
 - **`normal_pdf` / `normal_cdf` / `inverse_normal_cdf`** (`mra/normal.hpp`, C++ only): standard normal helpers. The inverse uses Acklam plus one Halley step, accurate to about 1e-15.
 

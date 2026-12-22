@@ -22,6 +22,3 @@ __pycache__/
 .claude
 .codex
 .copilot
-
-# WIP Docs
-docs/ml-vol-forecast.md
