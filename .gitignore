@@ -23,5 +23,5 @@ __pycache__/
 .codex
 .copilot
 
-# WIP Docs
-docs/ml-vol-forecast.md
+# Old docs
+docs/high-level-design.md
