@@ -22,3 +22,6 @@ __pycache__/
 .claude
 .codex
 .copilot
+
+# Old docs
+docs/high-level-design.md
