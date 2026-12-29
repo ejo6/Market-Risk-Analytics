@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 
@@ -15,6 +16,7 @@ from mra.ml.splits import Fold
 class Ewma:
     decay: float = 0.94
     name: str = "ewma"
+    fit_uses_horizon: ClassVar[bool] = False  # nothing is fitted
 
     def fit(self, panel: Panel, fold: Fold, horizon: int) -> Params:
         return {"decay": self.decay}  # nothing to estimate: the decay is fixed by convention

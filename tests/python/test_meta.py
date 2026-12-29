@@ -7,7 +7,7 @@ import pytest
 from mra.ingest.meta import Meta
 from mra.ingest.providers.base import FetchResult
 from mra.ingest.ratelimit import BudgetExhausted
-from mra.ingest.run import ingest_daily
+from mra.ingest.run import ingest_daily, with_proxies
 from mra.paths import DataPaths
 
 
@@ -110,4 +110,16 @@ def test_budget_exhausted_stops_the_run(tmp_path, meta):
 
     assert meta.watermark("fake", "daily", "SPY") == "2024-01-04"
     assert meta.watermark("fake", "daily", "TLT") is None          # never reached
+    assert meta.run(run_id)["status"] == "rate_limited"
     assert meta.issues(run_id) == [("QQQ", "info", "rate budget exhausted; resuming next run")]
+
+
+def test_proxies_are_added_once():
+    assert with_proxies(["TLT"]) == ["SPY", "TLT"]
+    assert with_proxies(["TLT", "SPY"]) == ["TLT", "SPY"]
+
+
+def test_ingest_adds_spy_when_it_is_not_listed(tmp_path, meta):
+    run_id = ingest_daily(["TLT"], FakeProvider(), DataPaths(tmp_path), meta)
+    assert meta.run(run_id)["n_ok"] == 2
+    assert meta.watermark("fake", "daily", "SPY") is not None

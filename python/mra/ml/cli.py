@@ -46,12 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     conn = duckdb.connect()
     register_views(conn, paths)
 
-    if args.snapshot:
-        snapshot = Snapshot.load(paths, args.snapshot)
-        if not snapshot.verify(conn):
-            parser.error(f"snapshot {snapshot.id} no longer matches the lake")
-    else:
-        snapshot = Snapshot.create(conn, paths, config.symbols)
+    try:
+        snapshot = Snapshot.resolve(conn, paths, config.symbols, args.snapshot)
+    except (FileNotFoundError, ValueError) as e:
+        parser.error(str(e))
 
     panel = load_panel(conn, snapshot, config.start)
     print(f"snapshot {snapshot.id}: {len(panel.symbols)} symbols, {panel.n_rows} dates "

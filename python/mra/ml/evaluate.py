@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,7 +16,7 @@ from mra.ml.metrics import (
     mincer_zarnowitz,
     qlike_loss,
 )
-from mra.ml.models import VolModel, build_model
+from mra.ml.models import VolModel, build_model, fit_horizons
 from mra.ml.splits import Fold, walk_forward
 from mra.ml.targets import forward_mean
 
@@ -49,14 +50,16 @@ class HorizonResult:
         return diebold_mariano(self.daily_loss[model], self.daily_loss[against], self.horizon)
 
 
-def out_of_sample_forecasts(model: VolModel, panel: Panel, folds: list[Fold], horizon: int) -> np.ndarray:
-    """(T, N) forecasts where each fold's rows come from parameters fitted before that
-    fold began. NaN outside the test rows.
+def out_of_sample_forecasts(
+    model: VolModel, panel: Panel, folds: list[Fold], horizons: Sequence[int]
+) -> dict[int, np.ndarray]:
+    """Per horizon, (T, N) forecasts where each fold's rows come from parameters fitted
+    before that fold began. NaN outside the test rows.
     """
-    forecasts = np.full(panel.returns.shape, np.nan)
+    forecasts = {h: np.full(panel.returns.shape, np.nan) for h in horizons}
     for fold in folds:
-        params = model.fit(panel, fold, horizon)
-        forecasts[fold.test] = model.predict(panel, params, horizon)[fold.test]
+        for h, params in fit_horizons(model, panel, fold, horizons).items():
+            forecasts[h][fold.test] = model.predict(panel, params, h)[fold.test]
     return forecasts
 
 
@@ -64,10 +67,12 @@ def evaluate(config: VolForecastConfig, panel: Panel) -> list[HorizonResult]:
     models = [build_model(spec.name, spec.options) for spec in config.models]
     folds = walk_forward(panel.n_rows, config.min_train_days, config.refit_every_days)
 
+    by_model = {m.name: out_of_sample_forecasts(m, panel, folds, config.horizons) for m in models}
+
     results = []
     for horizon in config.horizons:
         actual = forward_mean(panel.rv, horizon)
-        forecasts = {m.name: out_of_sample_forecasts(m, panel, folds, horizon) for m in models}
+        forecasts = {name: by_horizon[horizon] for name, by_horizon in by_model.items()}
         results.append(score_horizon(actual, forecasts, horizon, config.stress_quantile))
     return results
 
@@ -101,7 +106,7 @@ def score_horizon(
     for name, loss in losses.items():
         comparison = None
         if name != baseline:
-            diebold_mariano(daily_loss[name], daily_loss[baseline], horizon)
+            comparison = diebold_mariano(daily_loss[name], daily_loss[baseline], horizon)
         scores.append(Score(
             model=name,
             horizon=horizon,

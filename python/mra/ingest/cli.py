@@ -5,6 +5,7 @@
     mra-ingest SPY --data-dir /tmp/mra-scratch      # try it without touching ./data
 
 Reads TIINGO_KEY (and MRA_DATA_DIR) from the environment or the repo's .env
+SPY is always included: it fills in history for recently listed stocks (mra/history.py)
 Should be safe to rerun: each symbol resumes from its watermark (minus a 7-day overlap), and unchanged rows are never rewritten
 
 Exit codes: 0 all symbols ingested, 1 some failed or the rate budget ran out, 2 bad usage/config
@@ -13,50 +14,26 @@ Exit codes: 0 all symbols ingested, 1 some failed or the rate budget ran out, 2 
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from mra.env import load_dotenv
 from mra.ingest.meta import Meta
+from mra.ingest.providers import TIINGO_TIERS, tiingo_from_env
 from mra.ingest.providers.base import PriceProvider
-from mra.ingest.ratelimit import SlidingWindowLimiter
-from mra.ingest.run import ingest_daily
+from mra.ingest.run import ingest_daily, with_proxies
 from mra.paths import DataPaths
-
-# (max_calls, window_seconds) per plan. Each invocation starts with a fresh limiter,
-# so back-to-back invocations can exceed these, Tiingo's 429 then stops the run.
-TIINGO_TIERS = {
-    "free": [(50, 3600), (1000, 86400)],
-    "power": [(10_000, 3600), (100_000, 86400)],
-    "commercial": [(20_000, 3600), (150_000, 86400)],
-}
 
 BUDGET_MESSAGE = "rate budget exhausted"
 
 
-def load_dotenv(path: Path) -> None:
-    # Minimal .env reader: KEY=VALUE lines and # comments. Never overrides the real environment.
-    
-    if not path.is_file():
-        return
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        if value.strip():
-            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-
-
 def build_tiingo(args: argparse.Namespace) -> PriceProvider:
-    from mra.ingest.providers.tiingo import TiingoProvider   # only import httpx when used
-
-    key = os.environ.get("TIINGO_KEY")
-    if not key:
-        print("error: TIINGO_KEY is not set (add it to .env or export it)", file=sys.stderr)
-        raise SystemExit(2)
-    return TiingoProvider(key, SlidingWindowLimiter(TIINGO_TIERS[args.tier], max_wait=args.max_wait))
+    try:
+        return tiingo_from_env(args.tier, args.max_wait)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 # Add new providers here: name -> function that builds it from the parsed arguments.
@@ -96,7 +73,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     load_dotenv(Path(args.env_file))
 
-    symbols = read_symbols(args)
+    symbols = with_proxies(read_symbols(args))  # the same list ingest_daily uses, for the report below
     provider = PROVIDERS[args.provider](args)   # fails fast on config errors, before touching disk
     paths = (DataPaths(Path(args.data_dir).expanduser().resolve()) if args.data_dir
              else DataPaths.from_env()).ensure()

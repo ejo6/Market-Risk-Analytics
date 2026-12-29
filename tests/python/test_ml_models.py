@@ -3,7 +3,7 @@ import pytest
 
 from mra.ml.data import Panel
 from mra.ml.features import HAR_FEATURES
-from mra.ml.models import build_model
+from mra.ml.models import MODELS, build_model, fit_horizons
 from mra.ml.models.ewma import Ewma
 from mra.ml.models.garch import GjrGarch
 from mra.ml.models.har import Har
@@ -74,3 +74,18 @@ def test_unknown_model_or_option_fails_loudly():
         build_model("lstm", {})
     with pytest.raises(TypeError):
         build_model("ewma", {"decy": 0.97})
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_fit_horizons_matches_fitting_each_horizon(name):
+    if name == "gjr_garch":
+        pytest.importorskip("arch")
+    model, panel, fold = build_model(name, {}), panel_from(simulate_gjr(1500)), Fold.final(1500)
+    assert fit_horizons(model, panel, fold, (1, 5)) == {h: model.fit(panel, fold, h) for h in (1, 5)}
+
+
+def test_garch_is_fitted_once_for_all_horizons(monkeypatch):
+    calls = []
+    monkeypatch.setattr("mra.ml.models.garch.fit_gjr_garch", lambda returns, dist: calls.append(1) or {})
+    fit_horizons(GjrGarch(), panel_from(np.full(50, 0.01)), Fold.final(50), (1, 5, 21))
+    assert len(calls) == 1  # one asset, one fit

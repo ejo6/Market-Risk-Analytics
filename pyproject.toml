@@ -17,10 +17,12 @@ dependencies = [
 [project.scripts]
 mra-ingest = "mra.ingest.cli:main"
 mra-train = "mra.ml.cli:main"
+mra-api = "mra.api.app:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "scipy>=1.13", "scikit-learn>=1.5"]  # parity references
 ml = ["arch>=7"]
+api = ["fastapi>=0.115", "uvicorn>=0.30"]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"

@@ -1,10 +1,12 @@
 # mra-ingest command tests. Offline: a fake provider is swapped in for Tiingo
 
+import os
 from datetime import date
 
 import pyarrow as pa
 import pytest
 
+from mra.env import load_dotenv
 from mra.ingest import cli
 from mra.ingest.providers.base import FetchResult
 from mra.ingest.ratelimit import BudgetExhausted
@@ -51,6 +53,14 @@ def test_ingests_symbols_and_reports(tmp_path, fake, capsys):
     assert list((tmp_path / "lake" / "bars_daily").rglob("*.parquet"))
 
 
+def test_spy_is_always_ingested_first(tmp_path, fake, capsys):
+    fake.broke = {"TLT"}  # even when the budget runs out straight away
+    assert run(tmp_path, "tlt") == 1
+    out = capsys.readouterr().out
+    assert "Ingesting 2 symbol(s)" in out
+    assert "SPY      data through 2024-01-03" in out
+
+
 def test_symbols_file_merges_and_dedupes(tmp_path):
     f = tmp_path / "u.txt"
     f.write_text("SPY, qqq   # broad market\n\nTLT\nspy\n")
@@ -88,8 +98,8 @@ def test_dotenv_does_not_override_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("MRA_TEST_A", "from_env")
     monkeypatch.delenv("MRA_TEST_B", raising=False)
     monkeypatch.delenv("MRA_TEST_EMPTY", raising=False)
-    cli.load_dotenv(env)
-    assert cli.os.environ["MRA_TEST_A"] == "from_env"
-    assert cli.os.environ["MRA_TEST_B"] == "quoted"
-    assert "MRA_TEST_EMPTY" not in cli.os.environ
+    load_dotenv(env)
+    assert os.environ["MRA_TEST_A"] == "from_env"
+    assert os.environ["MRA_TEST_B"] == "quoted"
+    assert "MRA_TEST_EMPTY" not in os.environ
     monkeypatch.delenv("MRA_TEST_B")
