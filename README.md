@@ -6,7 +6,7 @@ A self hosted platform for market risk and portfolio analytics. It pulls EOD mar
 
 **Bring your own keys:** the project ships the pipeline, not the data. You supply your own provider API key (Tiingo to start) and build your own dataset locally.
 
-> Status: mid-development, the data ingestion pipeline, core analytics, and learned analytics have been implemented.
+> Status: mid-development, the data ingestion pipeline, core analytics, learned analytics, and the API have been implemented.
 
 ## Layout
 
@@ -39,7 +39,7 @@ Python build dependencies (scikit-build-core, pybind11) are installed automatica
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,ml,api]"
 ```
 
 Create your environment file and add your API key:
@@ -51,6 +51,7 @@ cp .env.example .env
 | Variable       | Purpose                                                        |
 | -------------- | -------------------------------------------------------------- |
 | `TIINGO_KEY`   | Your Tiingo API key                                            |
+| `TIINGO_TIER`  | Your Tiingo plan, for the API server's rate limits (default `free`) |
 | `MRA_DATA_DIR` | Where all data is stored (default `./data`, gitignored)        |
 
 ## Running tests
@@ -58,7 +59,7 @@ cp .env.example .env
 Python tests, including the C++/numpy parity tests (rebuild the extension first if you changed C++):
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,ml,api]"
 pytest
 ```
 
@@ -87,5 +88,6 @@ See `python/mra/paths.py` for the code that defines this layout.
 - [High-level design](docs/high-level-design.md): architecture, components, and build order
 - [Data ingestion](docs/data-ingestion.md): pipeline, lake schema, and the returns views
 - [Analytics core](docs/analytics-core.md): conventions, model registry, assets with short histories, and how to add a model
+- [API](docs/api.md): endpoints, layers, and background jobs
 - [Volatility forecasting](docs/ml-vol-forecast.md): training, evaluation, and the promotion gate
 

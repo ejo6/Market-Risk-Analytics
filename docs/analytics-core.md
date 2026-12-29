@@ -90,7 +90,7 @@ $$r_t = \beta \cdot r^\text{proxy}_t + e_t$$
 - The intercept is left out, so a hot first year doesn't become decades of drift.
 - Real returns are never changed. The proxy must be in `load_history`'s symbols too: give it weight 0 if it isn't held. `mra-ingest` always ingests `SPY`, so it's in the lake.
 
-**Effect on covariance.** Core is unchanged and still gets a dense matrix, so the result is always positive semi-definite. Estimating each pair on its own overlapping dates doesn't guarantee that. `sample` and `ledoit_wolf` gain the most from the longer panel. `ewma` barely changes, since 99% of its weight is on the last 75 days or so. Before the listing, the new asset is related to the others only through the proxy.mra-train train
+**Effect on covariance.** Core is unchanged and still gets a dense matrix, so the result is always positive semi-definite. Estimating each pair on its own overlapping dates doesn't guarantee that. `sample` and `ledoit_wolf` gain the most from the longer panel. `ewma` barely changes, since 99% of its weight is on the last 75 days or so. Before the listing, the new asset is related to the others only through the proxy.
 
 **Results** Ten ETFs from 2005 at equal weights, hiding all but the last 250 returns of one at a time:
 

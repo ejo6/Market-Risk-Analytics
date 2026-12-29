@@ -30,6 +30,7 @@ def ingest_daily(symbols, provider, paths, meta):
     con = duckdb.connect()
     lake = Lake(paths, con)   # share one connection with validate/normalize
     ok = failed = 0
+    status = None
 
     for sym in symbols:
         try:
@@ -63,10 +64,11 @@ def ingest_daily(symbols, provider, paths, meta):
             ok += 1
         except BudgetExhausted:
             meta.record_issue(run_ts, sym, "info", "rate budget exhausted; resuming next run")
+            status = "rate_limited"  # symbols from here on were never tried
             break
         except Exception as e:
             meta.record_issue(run_ts, sym, "error", repr(e))
             failed += 1
 
-    meta.finish_run(run_ts, "ok" if not failed else "partial", ok, failed)
+    meta.finish_run(run_ts, status or ("partial" if failed else "ok"), ok, failed)
     return run_ts

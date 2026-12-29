@@ -103,3 +103,14 @@ def register_views(conn: duckdb.DuckDBPyConnection, paths: DataPaths) -> None:
     conn.execute(CORPORATE_ACTIONS)
     conn.execute(RETURNS_DAILY)
     conn.execute(RV_DAILY)
+
+
+def connect_lake(paths: DataPaths) -> duckdb.DuckDBPyConnection:
+    """A new connection with the views registered. FileNotFoundError if the lake is empty."""
+    conn = duckdb.connect()
+    try:
+        register_views(conn, paths)
+    except FileNotFoundError:
+        conn.close()
+        raise
+    return conn

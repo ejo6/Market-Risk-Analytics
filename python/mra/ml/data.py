@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 import duckdb
 import numpy as np
@@ -46,11 +46,22 @@ class Panel:
 
 
 def load_panel(conn: duckdb.DuckDBPyConnection, snapshot: Snapshot, start: date | None = None) -> Panel:
-    """Read the snapshot's symbols as of its ingest time, keeping only dates where every
+    """The panel a snapshot pins. Training uses this, so a model points at its exact data."""
+    return read_panel(conn, snapshot.symbols, snapshot.as_of, start)
+
+
+def read_panel(
+    conn: duckdb.DuckDBPyConnection,
+    symbols: tuple[str, ...],
+    as_of: datetime | None = None,
+    start: date | None = None,
+) -> Panel:
+    """Read the symbols as of an ingest time (None = latest), keeping only dates where every
     symbol has a bar. `conn` must have the lake views registered.
     """
-    n_symbols = len(snapshot.symbols)
-    params = {"as_of": snapshot.as_of, "symbols": list(snapshot.symbols),
+    symbols = tuple(sorted(set(symbols)))
+    n_symbols = len(symbols)
+    params = {"as_of": as_of, "symbols": list(symbols),
               "start": start, "rv_floor": RV_FLOOR}
     rows = conn.execute(PANEL_ROWS, params).fetchnumpy()
 
@@ -64,7 +75,7 @@ def load_panel(conn: duckdb.DuckDBPyConnection, snapshot: Snapshot, start: date 
 
     return Panel(
         dates=np.asarray(rows["date"][complete][::n_symbols], dtype="datetime64[D]"),
-        symbols=snapshot.symbols,
+        symbols=symbols,
         returns=as_matrix("ret"),
         rv=as_matrix("rv"),
     )

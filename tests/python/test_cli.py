@@ -1,10 +1,12 @@
 # mra-ingest command tests. Offline: a fake provider is swapped in for Tiingo
 
+import os
 from datetime import date
 
 import pyarrow as pa
 import pytest
 
+from mra.env import load_dotenv
 from mra.ingest import cli
 from mra.ingest.providers.base import FetchResult
 from mra.ingest.ratelimit import BudgetExhausted
@@ -96,8 +98,8 @@ def test_dotenv_does_not_override_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("MRA_TEST_A", "from_env")
     monkeypatch.delenv("MRA_TEST_B", raising=False)
     monkeypatch.delenv("MRA_TEST_EMPTY", raising=False)
-    cli.load_dotenv(env)
-    assert cli.os.environ["MRA_TEST_A"] == "from_env"
-    assert cli.os.environ["MRA_TEST_B"] == "quoted"
-    assert "MRA_TEST_EMPTY" not in cli.os.environ
+    load_dotenv(env)
+    assert os.environ["MRA_TEST_A"] == "from_env"
+    assert os.environ["MRA_TEST_B"] == "quoted"
+    assert "MRA_TEST_EMPTY" not in os.environ
     monkeypatch.delenv("MRA_TEST_B")

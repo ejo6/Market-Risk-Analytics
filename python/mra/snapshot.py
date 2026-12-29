@@ -93,6 +93,22 @@ class Snapshot:
         tmp.write_text(json.dumps(manifest, indent=2) + "\n")
         tmp.replace(final)
 
+    @classmethod
+    def resolve(
+        cls,
+        conn: duckdb.DuckDBPyConnection,
+        paths: DataPaths,
+        symbols: list[str] | tuple[str, ...],
+        snapshot_id: str | None = None,
+    ) -> Snapshot:
+        """The snapshot with this id, checked against the lake, or a new one as of now."""
+        if snapshot_id is None:
+            return cls.create(conn, paths, symbols)
+        snapshot = cls.load(paths, snapshot_id)
+        if not snapshot.verify(conn):
+            raise ValueError(f"snapshot {snapshot.id} no longer matches the lake")
+        return snapshot
+
     def verify(self, conn: duckdb.DuckDBPyConnection) -> bool:
         """True if the lake still returns exactly the rows this snapshot was made from."""
         return content_hash(conn, self.symbols, self.as_of) == self.content_hash
