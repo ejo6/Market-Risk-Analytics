@@ -64,6 +64,17 @@ cp .env.example .env
 | `TIINGO_TIER`  | Your Tiingo plan, for the API server's rate limits (default `free`) |
 | `MRA_DATA_DIR` | Where all data is stored (default `./data`, gitignored)        |
 
+## Run with Docker
+
+```bash
+git clone https://github.com/ejo6/Market-Risk-Analytics.git
+cd Market-Risk-Analytics
+docker compose up --build
+```
+
+Open http://localhost:8000 and paste your Tiingo API key. Your data and key are kept in a Docker volume.
+`docker compose down` keeps them; `docker compose down -v` deletes them.
+
 ## Running tests
 
 Python tests, including the C++/numpy parity tests (rebuild the extension first if you changed C++):

@@ -1,0 +1,15 @@
+# Only what the image needs. Keep out everything else, including .env and data/
+*
+!pyproject.toml
+!CMakeLists.txt
+!cmake/
+!cpp/
+!bindings/
+!python/
+!configs/
+!ui/
+ui/node_modules/
+ui/dist/
+**/__pycache__/
+**/.env*
+**/.DS_Store

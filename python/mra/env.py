@@ -3,6 +3,9 @@
 import os
 from pathlib import Path
 
+# MRA_ENV_FILE moves it, e.g. onto the data volume in Docker
+ENV_FILE = Path(os.environ.get("MRA_ENV_FILE", ".env"))
+
 
 def load_dotenv(path: Path) -> None:
     # Minimal .env reader: KEY=VALUE lines and # comments. Never overrides the real environment.
