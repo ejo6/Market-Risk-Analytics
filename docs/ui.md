@@ -20,8 +20,4 @@ npm run types      # regenerate src/api/schema.d.ts after an API change, with mr
 | `charts/` | The two SVG charts; no chart library |
 | `commonTickers.ts` | Tickers offered before typing. They have names, which Tiingo's list doesn't |
 
-Before the first analysis the page is three numbered steps: API key, portfolio, analysis. After it, the last analysis is always loaded, with the portfolio beside it ready to edit and run again.
-
-It's light mode and desktop only for now: colors are defined once at the top of `styles.css`, and the layout assumes a window at least 1100px wide.
-
-The volatility forecast needs every holding to be in the champions' training data. When one isn't, the page offers to retrain with the holdings added, which replaces the champions.
+Before the first analysis the page is three numbered steps: API key, portfolio, analysis. After it, the last analysis is always loaded, with the portfolio beside it ready to edit and run again. The volatility forecast needs every holding to be in the champions' training data. When one isn't, the page offers to retrain with the holdings added, which replaces the champions.
