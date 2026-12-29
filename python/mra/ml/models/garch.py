@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 
@@ -28,6 +29,7 @@ ARCH_SCALE = 100.0
 class GjrGarch:
     dist: str = "t"
     name: str = "gjr_garch"
+    fit_uses_horizon: ClassVar[bool] = False  # the horizon only enters in predict()
 
     def fit(self, panel: Panel, fold: Fold, horizon: int) -> Params:
         # Fitted on returns, not targets, so the full history is fair game. The fit

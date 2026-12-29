@@ -20,7 +20,7 @@ The business question is: **how big are tomorrow's, next week's and next month's
 | Panel | `mra/ml/data.py` | T x N returns and realized variance, floored at 1e-8 |
 | Target | `mra/ml/targets.py` | `forward_mean(rv, h)`: average daily variance over t+1..t+h |
 | Folds | `mra/ml/splits.py` | Expanding window with a purge of h rows; `Fold.final` for the production refit |
-| Models | `mra/ml/models/` | `fit` in Python, `predict` through the C++ core |
+| Models | `mra/ml/models/` | `fit` in Python, `predict` through the C++ core; `fit_horizons` avoids repeated fits |
 | Scoring | `mra/ml/metrics.py`, `mra/ml/evaluate.py` | QLIKE, stress QLIKE, Mincer-Zarnowitz, Diebold-Mariano |
 | Registry | `mra/ml/registry.py` | Immutable versions as plain JSON; `champions.json` says what is live |
 | Gate | `mra/ml/gate.py` | Decides per horizon whether a challenger replaces the champion |
@@ -67,6 +67,8 @@ HAR's features (`log_rv_1d`, `log_rv_5d`, `log_rv_22d`, `neg_return`) are comput
 ## Evaluation
 
 Walk-forward: 3 years of warm-up (out-of-sample starts early 2008, so the GFC is in the test set), quarterly refits, expanding window. Each fold purges the last h rows before its refit point, because their targets would overlap the test period.
+
+**One GARCH fit per fold.** GARCH is fitted on returns, and the horizon only enters when it forecasts, so 1, 5 and 21 days share the same parameters. Each model declares this with `fit_uses_horizon` (`False` for `ewma` and `gjr_garch`, `True` for `har`), and `fit_horizons` in `mra/ml/models/base.py` fits once and reuses the result. The scores are identical, and `evaluate` on the 10-symbol universe went from 33 s to 12 s. A new model must set the flag; if its fit reads `horizon` at all, it must be `True`.
 
 - **QLIKE** $\frac{y}{f} - \ln(\frac{y}{f}) - 1$: the primary loss. It ranks forecasts correctly even with a noisy proxy for true variance, and under-forecasting costs more than over-forecasting by the same factor.
 - **Stress QLIKE**: the same loss on each asset's top 10% of realized-variance days.
@@ -174,7 +176,7 @@ Caveats:
 ```bash
 pip install -e ".[dev,ml]"       # rebuild after core changes
 mra-train evaluate               # walk-forward report only
-mra-train train                  # evaluate, register, gate (~30 s)
+mra-train train                  # evaluate, register, gate (~13 s)
 mra-train forecast               # forecasts from the live champions
 ```
 

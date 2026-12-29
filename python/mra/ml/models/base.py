@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from collections.abc import Sequence
+from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
@@ -17,6 +18,8 @@ Params = dict[str, Any]
 
 class VolModel(Protocol):
     name: str
+    # False if fit() returns the same params for every horizon, so one fit can serve them all.
+    fit_uses_horizon: ClassVar[bool]
 
     def fit(self, panel: Panel, fold: Fold, horizon: int) -> Params:
         """Estimate parameters from data observable at the fold's refit time only:
@@ -32,6 +35,16 @@ class VolModel(Protocol):
         rows out of it, and Filtered Historical Simulation (FHS) VaR will need the history.
         """
         ...
+
+def fit_horizons(model: VolModel, panel: Panel, fold: Fold, horizons: Sequence[int]) -> dict[int, Params]:
+    """Fitted params per horizon, fitting only once when the fit doesn't use the horizon.
+    GARCH fits take most of a training run, so this is where the time goes.
+    """
+    if model.fit_uses_horizon:
+        return {h: model.fit(panel, fold, h) for h in horizons}
+    params = model.fit(panel, fold, horizons[0])
+    return {h: params for h in horizons}
+
 
 def core_forecast(panel: Panel, model: str, params_per_asset: list[Params]) -> np.ndarray:
     """Run a core vol_forecast model on every asset column, with one params dict per
