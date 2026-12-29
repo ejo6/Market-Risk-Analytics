@@ -51,6 +51,14 @@ def test_ingests_symbols_and_reports(tmp_path, fake, capsys):
     assert list((tmp_path / "lake" / "bars_daily").rglob("*.parquet"))
 
 
+def test_spy_is_always_ingested_first(tmp_path, fake, capsys):
+    fake.broke = {"TLT"}  # even when the budget runs out straight away
+    assert run(tmp_path, "tlt") == 1
+    out = capsys.readouterr().out
+    assert "Ingesting 2 symbol(s)" in out
+    assert "SPY      data through 2024-01-03" in out
+
+
 def test_symbols_file_merges_and_dedupes(tmp_path):
     f = tmp_path / "u.txt"
     f.write_text("SPY, qqq   # broad market\n\nTLT\nspy\n")

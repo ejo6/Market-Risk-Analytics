@@ -79,6 +79,8 @@ In lieu of a proper UI during development, `python/mra/ingest/cli.py` allows for
 .venv/bin/mra-ingest SPY QQQ TLT # ingests SPY, QQQ, TLT symbol data, default first date
 ```
 
+**SPY is always ingested**, first, even if you don't list it. It's the default proxy for estimating the history of recently listed stocks (see [Assets with short histories](analytics-core.md#assets-with-short-histories)). It's added on every run, not just the first, because a stale SPY would cut the newest dates off every portfolio. The rule lives in `with_proxies` in `run.py`, so anything that calls `ingest_daily` gets it.
+
 ## Lake Schema
 ### `bars_daily`
 One table, partitioned by `year`, append-only. Prices are stored **raw** (as traded, unadjusted):

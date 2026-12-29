@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import duckdb
 
+from mra.history import DEFAULT_PROXIES
 from mra.ingest.lake import Lake
 from mra.ingest.normalize import normalize
 from mra.ingest.ratelimit import BudgetExhausted
@@ -11,7 +12,18 @@ from mra.ingest.validate import validate_bars
 # common in Tiingo
 OVERLAP = timedelta(days=7)
 
+def with_proxies(symbols):
+    """Add the backfill proxies (SPY) if they aren't listed. They go first, so they are
+    fetched before the rate budget can run out.
+
+    Every run needs them, not just the first: load_history drops dates where a listed
+    symbol has no bar, so a stale SPY would cut the newest dates off every portfolio.
+    """
+    return [p for p in DEFAULT_PROXIES if p not in symbols] + list(symbols)
+
+
 def ingest_daily(symbols, provider, paths, meta):
+    symbols = with_proxies(symbols)
     now = datetime.now(UTC)
     run_ts = now.strftime("%Y%m%dT%H%M%SZ")
     meta.start_run(run_ts, provider.name, "daily")
