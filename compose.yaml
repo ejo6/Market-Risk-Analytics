@@ -1,0 +1,15 @@
+services:
+  mra:
+    build: .
+    image: mra
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000" # this machine only: the app has no login
+    environment:
+      TIINGO_TIER: ${TIINGO_TIER:-free}
+    volumes:
+      - mra-data:/data # prices, models and the saved API key
+
+volumes:
+  mra-data:

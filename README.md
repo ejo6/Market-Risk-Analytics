@@ -1,105 +1,128 @@
 # Market Risk Analytics (`mra`)
 
-**Motivation:** I consider myself a bit too financially risk-adverse sometimes. So I wanted to build a portfolio risk analytics applicationto give me some peace of mind
+**Motivation:** I consider myself a bit too financially risk-averse sometimes, so I wanted to build a portfolio risk analytics application to give me some peace of mind.
 
-A self hosted platform for market risk and portfolio analytics. It pulls EOD market data into a local, versioned Parquet lake, runs analytics in a C++ core, and exposes that core to Python through pybind11.
+Enter what you hold, and see how much it could lose, which holdings the risk comes from, and how volatile it's likely to be over the next month. It runs entirely on your own machine.
 
-**Bring your own keys:** the project ships the pipeline, not the data. You supply your own provider API key (Tiingo to start) and build your own dataset locally.
+![The app analyzing a sample portfolio of SPY, QQQ, TLT and GLD](docs/images/app.png)
 
-> Status: mid-development, the data ingestion pipeline, core analytics, learned analytics, the API, and a web page have been implemented.
+**Bring your own key:** the project does not ship data, enter your own API key to pull your portfolio data.
 
-## Layout
+## Quick start
 
-- `cpp/include/mra/`: C++ headers for the analytics core
-- `cpp/src/`: C++ sources
-- `bindings/`: pybind11 module (mra._core)
-- `python/mra/`: Python package
-- `ui/`: Web page (React and TypeScript)
-- `tests/python/`: Python tests (pytest)
-- `tests/cpp/`: C++ tests
-- `docs/`: Design documents
+With [Docker](https://docs.docker.com/get-started/get-docker/), there is nothing else to install:
 
+```bash
+git clone https://github.com/ejo6/Market-Risk-Analytics.git
+cd Market-Risk-Analytics
+docker compose up --build
+```
 
-## Branching
-- `main`: Self explanatory, main branch
-- `develop`: Main develop branch, features in test go here (probably the most up to date version)
-- `data/*`: All data ingestion and pipleine development
-- `model/*`: All model training
-- `feature/*`: All other feature branches
+Open http://localhost:8000. Your prices, models and API key are kept in a Docker volume: `docker compose down` keeps them, `docker compose down -v` deletes them.
 
-## Requirements
+To run it without Docker, see [Development](#development).
 
-- Python 3.10+
-- CMake 3.20+
-- A C++20 compiler (Clang or GCC)
+## How to use
 
-- Node 22+ for the web page
+1. **Save your Tiingo API key.** You only do this once.
+2. **Enter your portfolio** as weights (%) or dollar amounts. If the weights add up to less than 100%, the rest is treated as cash.
+3. **Run the analysis.** It downloads the prices it needs, then shows the report. The default models are a good place to start.
+4. **Train the forecast models** when the page offers to. The rest of the report works without them.
 
-Python build dependencies (scikit-build-core, pybind11) are installed automatically by `pip`.
+Your last analysis is there when you come back. Edit the portfolio and run it again to compare.
 
-## Setup
+## How to read the results
+
+The examples are from the screenshot: a $10,000 portfolio of 45% SPY, 25% TLT, 15% QQQ and 15% GLD.
+
+| Result | Example | What it tells you |
+|---|---|---|
+| **Bad day** (99% VaR) | 1.99% | On 99 days out of 100, expect to lose less than this ($199). It is not the most you can lose. |
+| **Average very bad day** (ES) | 2.75% | The average loss on that 1 day in 100. |
+| **Yearly swing** (volatility) | 12.0% | The usual size of a year's move, up or down. |
+| **Worst fall** (max drawdown) | 32.6% | The largest drop from a peak. Ask yourself if you could sit through it without selling. |
+| **Share of risk** | SPY 63% | A share well above the holding's weight means it drives your risk. A negative share means it lowers the total. |
+| **Correlation** | SPY and TLT −0.29 | Near 1, two holdings move together and diversify little. Near or below 0, they help offset each other. |
+| **Volatility forecast** | 11.8% next month | Compare it with the yearly swing: higher means rougher than usual, lower means calmer. |
+
+**Keep in mind:**
+
+- Results come from past prices, as if you had held these weights throughout. The future can be worse than anything in the history.
+- If a holding started trading later than the others, its earlier returns are estimated from how it moves with SPY. The report says how much is estimated.
+- Holdings tend to fall together in a crisis, so diversification can help less than the numbers suggest.
+- The forecast is about the size of moves, not their direction. None of this is financial advice.
+
+## How it works
+
+**Risk report.** Your weights $w$ are applied to each day's past returns to get the portfolio's daily returns $r_t$ and its value over time $V_t$. The covariance matrix $\Sigma$ describes how much each holding moves, and how they move together.
+
+| Figure | Formula |
+|---|---|
+| Volatility (yearly) | $\sigma_p = \sqrt{w^\top \Sigma w} \times \sqrt{252}$ |
+| Share of risk | $w_i (\Sigma w)_i / (w^\top \Sigma w)$ |
+| VaR (99%) | the loss exceeded on only 1% of days |
+| ES | the average loss on those 1% of days |
+| Max drawdown | the largest value of $1 - V_t / \text{(highest value so far)}$ |
+
+By default, $\Sigma$ uses Ledoit-Wolf shrinkage, which tones down flukes in the data, and VaR and ES are read directly from past returns. The page offers alternatives for both.
+
+**Volatility forecast.** Returns are close to unpredictable, but volatility generally isn't: calm days tend to follow calm days, and rough days follow rough ones. Three (as of now) models compete on past data they haven't seen: EWMA (the baseline), GJR-GARCH and HAR. One replaces the model in use only if it is clearly more accurate, and no worse on the most volatile days.
+
+HAR has consistently won so far. It predicts variance from its average over the last day, week and month, plus an extra term for days when the price fell:
+
+$$\log \hat{v} = b_0 + b_1 \log v_{day} + b_2 \log v_{week} + b_3 \log v_{month} + b_4 \min(r_t, 0)$$
+
+The forecasts for each holding are then combined, using recent correlations, into one for the portfolio.
+
+More detail: [risk models](docs/analytics-core.md) and [volatility forecasting](docs/ml-vol-forecast.md).
+
+## Development
+
+You need Python 3.11+, CMake 3.20+, a C++20 compiler (Clang or GCC) and Node 22+.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev,ml,api]"
-```
-
-Build the web page and start it:
-
-```bash
 (cd ui && npm install && npm run build)
 mra-api                          # http://127.0.0.1:8000
 ```
 
-The page asks for your Tiingo API key and saves it to `.env`. To set it by hand instead, or to change the other settings:
+The page saves your API key to `.env`. To set it by hand, or to change the other settings, run `cp .env.example .env` and edit it:
 
-```bash
-cp .env.example .env
-```
-
-| Variable       | Purpose                                                        |
-| -------------- | -------------------------------------------------------------- |
-| `TIINGO_KEY`   | Your Tiingo API key                                            |
+| Variable       | Purpose                                                             |
+| -------------- | ------------------------------------------------------------------- |
+| `TIINGO_KEY`   | Your Tiingo API key (with Docker, save it from the page instead)    |
 | `TIINGO_TIER`  | Your Tiingo plan, for the API server's rate limits (default `free`) |
-| `MRA_DATA_DIR` | Where all data is stored (default `./data`, gitignored)        |
+| `MRA_DATA_DIR` | Where all data is stored (default `./data`; always `/data` in Docker) |
 
-## Running tests
-
-Python tests, including the C++/numpy parity tests (rebuild the extension first if you changed C++):
+### Tests
 
 ```bash
-pip install -e ".[dev,ml,api]"
-pytest
-```
+pytest                           # Python; rerun the pip install first if you changed C++
 
-C++ tests (Catch2), built separately from the Python package:
-
-```bash
 cmake -S . -B build -DMRA_BUILD_TESTS=ON -DMRA_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
-./build/mra_tests            # tests for unfinished stubs are tagged [todo] and hidden; run with "[todo]"
+./build/mra_tests                # C++
 ```
 
-## Data storage
+### Layout
 
-All data lives under `MRA_DATA_DIR`, never in the repo:
+- `cpp/`, `bindings/`: C++ analytics core, and its pybind11 module (`mra._core`)
+- `python/mra/`: ingestion, risk report, forecasting and the API
+- `ui/`: web page (React and TypeScript)
+- `tests/`: Python and C++ tests
 
-- `raw/`: Vendor responses exactly as fetched (never modified)
-- `lake/`: Parquet tables (bars_daily, macro, factors). Derived data such as adjusted returns is computed on read by the views in `python/mra/views.py`
-- `snapshots/`: Dataset manifests that tie each model to an exact dataset
-- `models/`: Trained models (ONNX) and their metrics
-- `analysis/latest.json`: The last analysis run from the web page
-- `meta.sqlite`: Ingest watermarks, job runs, universe definitions
+### Branches
 
-See `python/mra/paths.py` for the code that defines this layout.
+- `main`: stable
+- `develop`: features in test, and usually the most up to date
+- `data/*`, `model/*`, `feature/*`: ingestion, model training, and everything else
 
-## Documentation
+### Documentation
 
-- [High-level design](docs/high-level-design.md): architecture, components, and build order
 - [Data ingestion](docs/data-ingestion.md): pipeline, lake schema, and the returns views
-- [Analytics core](docs/analytics-core.md): conventions, model registry, assets with short histories, and how to add a model
-- [Web page](docs/ui.md): how `ui/` is organized and how to work on it
-- [API](docs/api.md): endpoints, layers, and background jobs
+- [Analytics core](docs/analytics-core.md): conventions, risk models, and how to add one
 - [Volatility forecasting](docs/ml-vol-forecast.md): training, evaluation, and the promotion gate
-
+- [API](docs/api.md): endpoints, layers, and background jobs
+- [Web page](docs/ui.md): how `ui/` is organized and how to work on it
