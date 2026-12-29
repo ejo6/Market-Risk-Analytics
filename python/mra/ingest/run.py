@@ -1,10 +1,12 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import duckdb
 
 from mra.history import DEFAULT_PROXIES
 from mra.ingest.lake import Lake
 from mra.ingest.normalize import normalize
+from mra.ingest.providers.base import ProviderError
 from mra.ingest.ratelimit import BudgetExhausted
 from mra.ingest.validate import validate_bars
 
@@ -22,10 +24,37 @@ def with_proxies(symbols):
     return [p for p in DEFAULT_PROXIES if p not in symbols] + list(symbols)
 
 
+NEW_YORK = ZoneInfo("America/New_York")
+BARS_READY = time(17, 30)  # when Tiingo has the day's bar for most US listings
+
+def newest_bar_date(now):
+    """The latest date a daily bar could exist for. Ignores holidays, which only costs a
+    needless fetch."""
+    local = now.astimezone(NEW_YORK)
+    day = local.date() if local.time() >= BARS_READY else local.date() - timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day
+
+
+def refresh_daily(symbols, provider, paths, meta, now=None):
+    """ingest_daily for the symbols that could have a newer bar, so re-running an analysis
+    doesn't use up the rate limit. Returns None if they are all up to date.
+    """
+    newest = newest_bar_date(now or datetime.now(UTC)).isoformat()
+    stale = [s for s in with_proxies(symbols)
+             if (meta.watermark(provider.name, "daily", s) or "") < newest]
+    return ingest_daily(stale, provider, paths, meta) if stale else None
+
+
 def ingest_daily(symbols, provider, paths, meta):
     symbols = with_proxies(symbols)
     now = datetime.now(UTC)
-    run_ts = now.strftime("%Y%m%dT%H%M%SZ")
+    run_ts = started = now.strftime("%Y%m%dT%H%M%SZ")
+    nth = 1
+    while meta.run(run_ts):  # a second run in the same second
+        nth += 1
+        run_ts = f"{started}-{nth}"
     meta.start_run(run_ts, provider.name, "daily")
     con = duckdb.connect()
     lake = Lake(paths, con)   # share one connection with validate/normalize
@@ -66,6 +95,9 @@ def ingest_daily(symbols, provider, paths, meta):
             meta.record_issue(run_ts, sym, "info", "rate budget exhausted; resuming next run")
             status = "rate_limited"  # symbols from here on were never tried
             break
+        except ProviderError as e:
+            meta.record_issue(run_ts, sym, "error", str(e))
+            failed += 1
         except Exception as e:
             meta.record_issue(run_ts, sym, "error", repr(e))
             failed += 1

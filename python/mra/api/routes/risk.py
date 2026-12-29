@@ -25,10 +25,10 @@ def create_report(body: schemas.RiskRequest, conn: LakeDep) -> schemas.RiskRespo
             as_of=known_at,
             start=body.start,
         )
-    return _to_response(report, known_at)
+    return to_response(report, known_at)
 
 
-def _to_response(report: RiskReport, known_at: datetime) -> schemas.RiskResponse:
+def to_response(report: RiskReport, known_at: datetime) -> schemas.RiskResponse:
     dates: list[date] = report.dates.tolist()
     vol, fall = report.volatility, report.drawdown
     fell = fall.max_drawdown > 0

@@ -37,6 +37,12 @@ def daily_bars(
     return _dicts(conn.execute(BARS, {"symbol": symbol, "start": start, "end": end}))
 
 
+def trading_days_since(conn: duckdb.DuckDBPyConnection, symbol: str, start: date) -> int:
+    [(days,)] = conn.execute("select count(*) from bars_asof() where symbol = $symbol and date >= $start",
+                             {"symbol": symbol, "start": start}).fetchall()
+    return days
+
+
 def _dicts(result: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
     names = [column[0] for column in result.description]
     return [dict(zip(names, row)) for row in result.fetchall()]

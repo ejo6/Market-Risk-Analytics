@@ -6,7 +6,7 @@ A self hosted platform for market risk and portfolio analytics. It pulls EOD mar
 
 **Bring your own keys:** the project ships the pipeline, not the data. You supply your own provider API key (Tiingo to start) and build your own dataset locally.
 
-> Status: mid-development, the data ingestion pipeline, core analytics, learned analytics, and the API have been implemented.
+> Status: mid-development, the data ingestion pipeline, core analytics, learned analytics, the API, and a web page have been implemented.
 
 ## Layout
 
@@ -14,6 +14,7 @@ A self hosted platform for market risk and portfolio analytics. It pulls EOD mar
 - `cpp/src/`: C++ sources
 - `bindings/`: pybind11 module (mra._core)
 - `python/mra/`: Python package
+- `ui/`: Web page (React and TypeScript)
 - `tests/python/`: Python tests (pytest)
 - `tests/cpp/`: C++ tests
 - `docs/`: Design documents
@@ -32,6 +33,8 @@ A self hosted platform for market risk and portfolio analytics. It pulls EOD mar
 - CMake 3.20+
 - A C++20 compiler (Clang or GCC)
 
+- Node 22+ for the web page
+
 Python build dependencies (scikit-build-core, pybind11) are installed automatically by `pip`.
 
 ## Setup
@@ -42,7 +45,14 @@ source .venv/bin/activate
 pip install -e ".[dev,ml,api]"
 ```
 
-Create your environment file and add your API key:
+Build the web page and start it:
+
+```bash
+(cd ui && npm install && npm run build)
+mra-api                          # http://127.0.0.1:8000
+```
+
+The page asks for your Tiingo API key and saves it to `.env`. To set it by hand instead, or to change the other settings:
 
 ```bash
 cp .env.example .env
@@ -79,6 +89,7 @@ All data lives under `MRA_DATA_DIR`, never in the repo:
 - `lake/`: Parquet tables (bars_daily, macro, factors). Derived data such as adjusted returns is computed on read by the views in `python/mra/views.py`
 - `snapshots/`: Dataset manifests that tie each model to an exact dataset
 - `models/`: Trained models (ONNX) and their metrics
+- `analysis/latest.json`: The last analysis run from the web page
 - `meta.sqlite`: Ingest watermarks, job runs, universe definitions
 
 See `python/mra/paths.py` for the code that defines this layout.
@@ -88,6 +99,7 @@ See `python/mra/paths.py` for the code that defines this layout.
 - [High-level design](docs/high-level-design.md): architecture, components, and build order
 - [Data ingestion](docs/data-ingestion.md): pipeline, lake schema, and the returns views
 - [Analytics core](docs/analytics-core.md): conventions, model registry, assets with short histories, and how to add a model
+- [Web page](docs/ui.md): how `ui/` is organized and how to work on it
 - [API](docs/api.md): endpoints, layers, and background jobs
 - [Volatility forecasting](docs/ml-vol-forecast.md): training, evaluation, and the promotion gate
 

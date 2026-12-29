@@ -8,9 +8,9 @@ data_through are market dates.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, StringConstraints, model_validator
 
 from mra.ml.evaluate import Score
 
@@ -20,8 +20,22 @@ Finite = Annotated[float, Field(allow_inf_nan=False)]
 Weights = Annotated[dict[Symbol, Finite], Field(min_length=1)]
 
 
+ROUNDING = 0.05  # percent: 33.34 + 33.33 + 33.34 is still 100
+
+
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")  # a typo is an error, not a silent default
+
+
+# ---- setup ----
+
+
+class Setup(BaseModel):
+    api_key_set: bool
+
+
+class ApiKey(Request):
+    key: SecretStr
 
 
 # ---- market data ----
@@ -47,6 +61,13 @@ class Bar(BaseModel):
     close: float
     volume: int
     ret: float | None  # total return, adjusted for splits and dividends; prices are raw
+
+
+class TickerInfo(BaseModel):
+    symbol: str
+    kind: str      # "Stock" or "ETF"
+    exchange: str
+    first: date
 
 
 class ModelInfo(BaseModel):
@@ -156,6 +177,74 @@ class ModelVersionDetail(ModelVersion):
     card: dict[str, Any]
 
 
+# ---- a whole analysis ----
+
+
+class Holding(Request):
+    symbol: Symbol
+    amount: Annotated[float, Field(gt=0, allow_inf_nan=False)]  # percent or dollars, as Portfolio.unit says
+
+
+class Portfolio(Request):
+    """A portfolio as the user typed it, in their order. Long only, no borrowing."""
+
+    unit: Literal["percent", "usd"]
+    holdings: Annotated[list[Holding], Field(min_length=1)]
+    total_usd: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None  # with "percent" only
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        symbols = [h.symbol for h in self.holdings]
+        if len(set(symbols)) != len(symbols):
+            raise ValueError("each symbol can appear only once")
+        if self.unit == "percent" and self._sum() > 100 + ROUNDING:
+            raise ValueError(f"weights add up to {self._sum():g}%, more than 100%")
+        if self.unit == "usd" and self.total_usd is not None:
+            raise ValueError("total_usd only goes with percent weights")
+        return self
+
+    def _sum(self) -> float:
+        return sum(h.amount for h in self.holdings)
+
+    def weights(self) -> dict[str, float]:
+        """Fractions of the portfolio. Percentages under 100 leave the rest in cash."""
+        whole = 100 if self.unit == "percent" else self._sum()
+        return {h.symbol: h.amount / whole for h in self.holdings}
+
+    def value(self) -> float | None:
+        return self.total_usd if self.unit == "percent" else self._sum()
+
+
+class AnalysisRequest(Request):
+    portfolio: Portfolio
+    covariance: EstimatorChoice = EstimatorChoice(model="ledoit_wolf")
+    tail_risk: EstimatorChoice = EstimatorChoice(model="historical")
+
+
+class PortfolioHistory(BaseModel):
+    dates: list[date]
+    returns: list[float]    # daily, estimated days included
+    drawdowns: list[float]  # fraction below the previous peak
+
+
+class ForecastGap(BaseModel):
+    uncovered: list[str]     # holdings the live models weren't trained on; empty: no models yet
+    train_from: date         # where training data would start with these holdings added
+    limited_by: str | None   # the holding that makes it start later than configured
+    can_train: bool
+
+
+class AnalysisResponse(BaseModel):
+    ran_at: datetime
+    request: AnalysisRequest
+    value: float | None      # dollars, if known
+    report: RiskResponse
+    history: PortfolioHistory
+    forecast: ForecastResponse | None
+    forecast_gap: ForecastGap | None
+    warnings: list[str]
+
+
 # ---- jobs ----
 
 
@@ -165,6 +254,7 @@ class IngestRequest(Request):
 
 class TrainRequest(Request):
     snapshot_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{16}$")] | None = None
+    holdings: list[Symbol] = []  # trained on as well as the configured symbols
 
 
 class JobInfo(BaseModel):

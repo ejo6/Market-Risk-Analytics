@@ -36,11 +36,18 @@ class RiskReport:
     symbols: tuple[str, ...]    # (N,) sorted
     weights: np.ndarray         # (N,)
     estimated_days: np.ndarray  # (N,) days before the symbol listed, with an estimated return
+    returns: np.ndarray         # (T,) the portfolio's daily returns, estimated days included
     volatility: float           # daily
     contributions: np.ndarray   # (N,) daily; sums to volatility
     correlation: np.ndarray     # (N, N)
     tail: _core.TailRisk
     drawdown: _core.DrawdownStats
+
+    def drawdown_path(self) -> np.ndarray:
+        """(T,) how far below its previous peak the portfolio was each day, as a positive fraction."""
+        wealth = np.cumprod(1 + self.returns)
+        peak = np.maximum.accumulate(np.maximum(wealth, 1.0))  # the starting value counts as a peak
+        return 1 - wealth / peak
 
 
 def risk_report(
@@ -67,6 +74,7 @@ def risk_report(
         symbols=symbols,
         weights=w,
         estimated_days=(~history.observed[:, held]).sum(axis=0),
+        returns=portfolio,
         volatility=_core.portfolio_volatility(w, cov),
         contributions=_core.risk_contributions(w, cov),
         correlation=_core.correlation(cov),
