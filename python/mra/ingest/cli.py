@@ -5,6 +5,7 @@
     mra-ingest SPY --data-dir /tmp/mra-scratch      # try it without touching ./data
 
 Reads TIINGO_KEY (and MRA_DATA_DIR) from the environment or the repo's .env
+SPY is always included: it fills in history for recently listed stocks (mra/history.py)
 Should be safe to rerun: each symbol resumes from its watermark (minus a 7-day overlap), and unchanged rows are never rewritten
 
 Exit codes: 0 all symbols ingested, 1 some failed or the rate budget ran out, 2 bad usage/config
@@ -21,7 +22,7 @@ from pathlib import Path
 from mra.ingest.meta import Meta
 from mra.ingest.providers.base import PriceProvider
 from mra.ingest.ratelimit import SlidingWindowLimiter
-from mra.ingest.run import ingest_daily
+from mra.ingest.run import ingest_daily, with_proxies
 from mra.paths import DataPaths
 
 # (max_calls, window_seconds) per plan. Each invocation starts with a fresh limiter,
@@ -96,7 +97,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     load_dotenv(Path(args.env_file))
 
-    symbols = read_symbols(args)
+    symbols = with_proxies(read_symbols(args))  # the same list ingest_daily uses, for the report below
     provider = PROVIDERS[args.provider](args)   # fails fast on config errors, before touching disk
     paths = (DataPaths(Path(args.data_dir).expanduser().resolve()) if args.data_dir
              else DataPaths.from_env()).ensure()

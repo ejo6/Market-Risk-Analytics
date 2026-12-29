@@ -88,7 +88,7 @@ $$r_t = \beta \cdot r^\text{proxy}_t + e_t$$
 - $\beta$ is fitted by least squares on the dates the symbol did trade. At least 60 are required. (note this excludes portfolios with recent IPOs from analysis)
 - $e_t$ is drawn at random from that regression's residuals. Without it the symbol's own risk would vanish. The seed is fixed per symbol, so results repeat.
 - The intercept is left out, so a hot first year doesn't become decades of drift.
-- Real returns are never changed. The proxy must be loaded too: give it weight 0 if it isn't held.
+- Real returns are never changed. The proxy must be in `load_history`'s symbols too: give it weight 0 if it isn't held. `mra-ingest` always ingests `SPY`, so it's in the lake.
 
 **Effect on covariance.** Core is unchanged and still gets a dense matrix, so the result is always positive semi-definite. Estimating each pair on its own overlapping dates doesn't guarantee that. `sample` and `ledoit_wolf` gain the most from the longer panel. `ewma` barely changes, since 99% of its weight is on the last 75 days or so. Before the listing, the new asset is related to the others only through the proxy.mra-train train
 
