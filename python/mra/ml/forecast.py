@@ -8,16 +8,20 @@ correlations into a forecast covariance.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date, datetime
 
+import duckdb
 import numpy as np
 
 from mra import _core
-from mra.ml.data import Panel
+from mra.ml.data import Panel, read_panel
 from mra.ml.models import build_model
 from mra.ml.registry import ModelRegistry, VersionRef
 
 TRADING_DAYS = 252
+NO_CHAMPIONS = "no champions yet; run `mra-train train` first"
 CORRELATION_DECAY = 0.94  # RiskMetrics: correlations from roughly the last 75 days
 
 
@@ -44,7 +48,7 @@ def latest_forecast(registry: ModelRegistry, panel: Panel, weights: np.ndarray |
     """
     champions = registry.champions()
     if not champions:
-        raise LookupError("no champions yet; run `mra-train train` first")
+        raise LookupError(NO_CHAMPIONS)
 
     n_assets = len(panel.symbols)
     weights = np.full(n_assets, 1.0 / n_assets) if weights is None else np.asarray(weights, float)
@@ -74,6 +78,35 @@ def latest_forecast(registry: ModelRegistry, panel: Panel, weights: np.ndarray |
         variance=variance,
         portfolio_variance=portfolio_variance,
     )
+
+
+def forecast_portfolio(
+    conn: duckdb.DuckDBPyConnection,
+    registry: ModelRegistry,
+    weights: Mapping[str, float] | None = None,
+    as_of: datetime | None = None,
+) -> Forecast:
+    """latest_forecast on fresh lake data, with weights by symbol (None = equal weight).
+
+    Champions only cover the symbols they were trained on: one that isn't held gets weight
+    0, and holding anything else is an error.
+    """
+    champions = registry.champions()
+    if not champions:
+        raise LookupError(NO_CHAMPIONS)
+    card = registry.card(next(iter(champions.values())).ref)
+    symbols = tuple(card["symbols"])
+
+    vector = None
+    if weights is not None:
+        unknown = sorted(set(weights) - set(symbols))
+        if unknown:
+            raise ValueError(f"no forecast for {unknown}; the live models cover {list(symbols)}")
+        vector = np.array([weights.get(s, 0.0) for s in symbols])
+
+    # GARCH's initial variance belongs to the first training row, so start there too.
+    start = date.fromisoformat(card["train_window"]["first"])
+    return latest_forecast(registry, read_panel(conn, symbols, as_of, start), vector)
 
 
 def format_forecast(forecast: Forecast) -> str:

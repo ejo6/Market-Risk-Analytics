@@ -45,6 +45,7 @@ class Meta:
     # Runs
 
     def start_run(self, run_id: str, provider: str, dataset: str) -> None:
+        # Ends as ok, partial (some symbols failed) or rate_limited (stopped early).
         # Status stays "running" if the process dies, which is how you spot a crashed run
         with self.conn:
             self.conn.execute(

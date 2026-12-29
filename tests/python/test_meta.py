@@ -110,6 +110,7 @@ def test_budget_exhausted_stops_the_run(tmp_path, meta):
 
     assert meta.watermark("fake", "daily", "SPY") == "2024-01-04"
     assert meta.watermark("fake", "daily", "TLT") is None          # never reached
+    assert meta.run(run_id)["status"] == "rate_limited"
     assert meta.issues(run_id) == [("QQQ", "info", "rate budget exhausted; resuming next run")]
 
 

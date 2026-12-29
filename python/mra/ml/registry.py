@@ -76,6 +76,17 @@ class ModelRegistry:
     def card(self, ref: VersionRef) -> dict[str, Any]:
         return _read_json(self._directory(ref) / "card.json")
 
+    def metrics(self, ref: VersionRef) -> dict[int, dict[str, Any]]:
+        """Out-of-sample scores per horizon (mra.ml.evaluate.Score as a dict)."""
+        return {int(h): m for h, m in _read_json(self._directory(ref) / "metrics.json").items()}
+
+    def versions(self) -> list[VersionRef]:
+        """Every registered version, newest first. card.json is written last, so a version
+        that is still being saved isn't listed.
+        """
+        refs = [VersionRef(p.parent.parent.name, p.parent.name) for p in self.root.glob("*/*/card.json")]
+        return sorted(sorted(refs, key=lambda r: r.model), key=lambda r: r.version, reverse=True)
+
     # ---- champions ----
 
     def champions(self) -> dict[int, Champion]:
