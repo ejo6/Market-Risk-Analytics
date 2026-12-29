@@ -18,7 +18,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from mra.env import load_dotenv
+from mra.env import ENV_FILE, load_dotenv
 from mra.ingest.meta import Meta
 from mra.ingest.providers import TIINGO_TIERS, tiingo_from_env
 from mra.ingest.providers.base import PriceProvider
@@ -62,7 +62,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--max-wait", type=float, default=120,
                    help="longest to sleep for a rate-limit slot before stopping (seconds)")
     p.add_argument("--data-dir", help="override MRA_DATA_DIR for this run")
-    p.add_argument("--env-file", default=".env", help="env file to read (default: ./.env)")
+    p.add_argument("--env-file", default=ENV_FILE, help="env file to read (default: $MRA_ENV_FILE or ./.env)")
     args = p.parse_args(argv)
     if not args.symbols and not args.symbols_file:
         p.error("give at least one SYMBOL or --symbols-file")

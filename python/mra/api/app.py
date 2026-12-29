@@ -19,14 +19,13 @@ from mra import _core
 from mra.api.deps import Services
 from mra.api.jobs import JobRunner, JobRunning
 from mra.api.routes import analysis, jobs, market, risk, setup, volatility
-from mra.env import load_dotenv
+from mra.env import ENV_FILE, load_dotenv
 from mra.ingest.providers import tiingo_from_env
 from mra.ingest.providers.base import PriceProvider
 from mra.ingest.providers.tiingo import check_key as check_tiingo_key
 from mra.ml.cli import DEFAULT_CONFIG
 from mra.paths import DataPaths
 
-ENV_FILE = Path(".env")
 UI_DIST = Path("ui/dist")  # built by `npm run build` in ui/
 
 
@@ -70,12 +69,13 @@ def main() -> None:
     import uvicorn
 
     parser = argparse.ArgumentParser(prog="mra-api", description="Serve the analytics API on localhost.")
+    parser.add_argument("--host", default="127.0.0.1", help="there is no login: only change this inside a container")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     load_dotenv(ENV_FILE)
     if not UI_DIST.is_dir():
         print("The web page isn't built, so only the API is served. Run: cd ui && npm install && npm run build")
-    uvicorn.run(create_app(), host="127.0.0.1", port=args.port)
+    uvicorn.run(create_app(), host=args.host, port=args.port)
 
 
 if __name__ == "__main__":
