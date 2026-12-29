@@ -11,6 +11,7 @@ where y[t] is the average daily variance over t+1 .. t+h. One regression per hor
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 
@@ -24,6 +25,7 @@ from mra.ml.targets import forward_mean
 @dataclass(frozen=True)
 class Har:
     name: str = "har"
+    fit_uses_horizon: ClassVar[bool] = True  # one regression per horizon
 
     def fit(self, panel: Panel, fold: Fold, horizon: int) -> Params:
         rows = fold.labeled(horizon)  # only targets fully observed at refit time

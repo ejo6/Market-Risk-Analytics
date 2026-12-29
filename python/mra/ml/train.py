@@ -20,7 +20,7 @@ from mra.ml.config import ModelSpec, VolForecastConfig
 from mra.ml.data import Panel
 from mra.ml.evaluate import HorizonResult, evaluate
 from mra.ml.gate import Decision, decide
-from mra.ml.models import build_model
+from mra.ml.models import build_model, fit_horizons
 from mra.ml.registry import Champion, ModelRegistry, VersionRef
 from mra.ml.splits import Fold
 from mra.snapshot import Snapshot
@@ -78,7 +78,7 @@ def _register(
 ) -> None:
     model = build_model(spec.name, spec.options)
     everything = Fold.final(panel.n_rows)
-    params = {h: model.fit(panel, everything, h) for h in config.horizons}
+    params = fit_horizons(model, panel, everything, config.horizons)
     metrics = {r.horizon: dataclasses.asdict(r.score(spec.name)) for r in results}
     card = model_card(spec, version, config_text, panel, snapshot, now)
     registry.save_version(VersionRef(spec.name, version), params, metrics, card)

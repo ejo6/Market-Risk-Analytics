@@ -86,5 +86,6 @@ See `python/mra/paths.py` for the code that defines this layout.
 
 - [High-level design](docs/high-level-design.md): architecture, components, and build order
 - [Data ingestion](docs/data-ingestion.md): pipeline, lake schema, and the returns views
-- [Analytics core](docs/analytics-core.md): conventions, model registry, and how to add a model
+- [Analytics core](docs/analytics-core.md): conventions, model registry, assets with short histories, and how to add a model
+- [Volatility forecasting](docs/ml-vol-forecast.md): training, evaluation, and the promotion gate
 

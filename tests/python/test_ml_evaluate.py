@@ -31,7 +31,7 @@ def test_repo_config_loads():
 def test_forecasts_exist_only_out_of_sample():
     panel = synthetic_panel()
     folds = walk_forward(panel.n_rows, min_train=500, step=100)
-    forecasts = out_of_sample_forecasts(Ewma(), panel, folds, horizon=5)
+    forecasts = out_of_sample_forecasts(Ewma(), panel, folds, horizons=(5,))[5]
     assert np.isnan(forecasts[:500]).all()
     assert np.isfinite(forecasts[500:]).all()
 
