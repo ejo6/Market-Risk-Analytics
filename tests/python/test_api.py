@@ -12,10 +12,11 @@ import pytest
 pytest.importorskip("fastapi", reason='needs the api extra: pip install -e ".[api]"')
 from fastapi.testclient import TestClient
 
+from mra.analysis import describe
 from mra.api.app import create_app
 from mra.ingest.lake import Lake
 from mra.ingest.normalize import normalize
-from mra.ingest.providers.base import FetchResult
+from mra.ingest.providers.base import FetchResult, ProviderError
 from mra.ingest.ratelimit import BudgetExhausted
 from mra.paths import DataPaths
 
@@ -57,6 +58,7 @@ class FakeProvider:
 
     def __init__(self):
         self.broke = set()
+        self.refused = set()
         self.gate = threading.Event()  # cleared: fetches block, so a job stays running
         self.gate.set()
 
@@ -64,10 +66,18 @@ class FakeProvider:
         self.gate.wait(10)
         if symbol in self.broke:
             raise BudgetExhausted("test")
+        if symbol in self.refused:
+            raise ProviderError(f"no prices for {symbol}")
         return FetchResult(symbol, b"{}", "json")
 
     def parse_daily(self, res):
-        return bars(res.symbol, 30, seed=9)
+        # OLD has more history than the others, but not as much as the training config asks for
+        return bars(res.symbol, 890 if res.symbol == "OLD" else 30, seed=9)
+
+
+def check_key(key):
+    if key == "wrong-key":
+        raise ProviderError("Tiingo rejected the API key")
 
 
 @pytest.fixture
@@ -79,7 +89,8 @@ def provider():
 def empty(tmp_path, provider):
     config = tmp_path / "config.toml"
     config.write_text(CONFIG)
-    app = create_app(DataPaths(tmp_path / "data"), config, lambda: provider)
+    app = create_app(DataPaths(tmp_path / "data"), config, lambda: provider,
+                     check_key=check_key, env_file=tmp_path / ".env", ui_dist=tmp_path / "ui")
     with TestClient(app, base_url="http://test/api/v1/") as client:
         yield client
 
@@ -235,6 +246,131 @@ def test_missing_api_key_is_explained(tmp_path, monkeypatch):
     client = TestClient(create_app(DataPaths(tmp_path)), base_url="http://test/api/v1/")
     r = client.post("jobs/ingest", json={"symbols": ["SPY"]})
     assert r.status_code == 409 and "TIINGO_KEY" in r.json()["detail"]
+
+
+# ---- setup ----
+
+
+def test_api_key_is_checked_saved_and_never_returned(empty, tmp_path, monkeypatch):
+    monkeypatch.setenv("TIINGO_KEY", "")  # restored afterwards, whatever the endpoint sets
+    env = tmp_path / ".env"
+    env.write_text("# mine\nTIINGO_KEY=\nTIINGO_TIER=power\n")
+    assert empty.get("setup").json() == {"api_key_set": False}
+
+    r = empty.put("setup/api-key", json={"key": "wrong-key"})
+    assert r.status_code == 422 and "rejected" in r.json()["detail"]
+    assert empty.put("setup/api-key", json={"key": "a-key\nMRA_DATA_DIR=/x"}).status_code == 422
+    assert "wrong" not in env.read_text() and "MRA_DATA_DIR" not in env.read_text()
+
+    r = empty.put("setup/api-key", json={"key": "good-key-123"})
+    assert r.json() == empty.get("setup").json() == {"api_key_set": True}
+    assert env.read_text() == "# mine\nTIINGO_KEY=good-key-123\nTIINGO_TIER=power\n"
+    assert env.stat().st_mode & 0o077 == 0
+
+
+# ---- a whole analysis ----
+
+
+def percent(**holdings):
+    return {"portfolio": {"unit": "percent", "holdings": [{"symbol": s, "amount": a} for s, a in holdings.items()]}}
+
+
+def test_analysis_runs_and_is_kept(api):
+    assert api.get("analysis/latest").json() is None
+    body = percent(TLT=30, SPY=60)
+    body["portfolio"]["total_usd"] = 5000
+    job = finished(api, api.post("analysis", json=body).json())
+    assert job["status"] == "succeeded", job["error"]
+
+    saved = api.get("analysis/latest").json()
+    assert [h["symbol"] for h in saved["request"]["portfolio"]["holdings"]] == ["TLT", "SPY"]  # typed order
+    assert saved["value"] == 5000
+    assert {a["symbol"]: a["weight"] for a in saved["report"]["assets"]} == pytest.approx({"SPY": 0.6, "TLT": 0.3})
+    history = saved["history"]
+    assert len(history["dates"]) == len(history["returns"]) == saved["report"]["window"]["days"]
+    assert max(history["drawdowns"]) == pytest.approx(saved["report"]["drawdown"]["max"], abs=1e-6)
+    assert saved["forecast"] is None
+    assert saved["forecast_gap"]["uncovered"] == []  # nothing trained yet
+
+
+def test_dollar_amounts_become_weights(api):
+    body = {"portfolio": {"unit": "usd", "holdings": [{"symbol": "SPY", "amount": 750}, {"symbol": "TLT", "amount": 250}]}}
+    finished(api, api.post("analysis", json=body).json())
+    saved = api.get("analysis/latest").json()
+    assert saved["value"] == 1000
+    assert [a["weight"] for a in saved["report"]["assets"]] == [0.75, 0.25]
+
+
+def test_failed_analysis_keeps_the_last_one(api, provider):
+    finished(api, api.post("analysis", json=percent(SPY=100)).json())
+    provider.refused = {"NOPE"}
+    job = finished(api, api.post("analysis", json=percent(SPY=50, NOPE=50)).json())
+    assert job["status"] == "failed" and "no prices for NOPE" in job["error"]
+    assert api.get("analysis/latest").json()["report"]["assets"][0]["symbol"] == "SPY"
+
+
+def test_analysis_says_what_it_could_not_refresh(api, provider):
+    provider.refused = {"TLT"}
+    finished(api, api.post("analysis", json=percent(SPY=50, TLT=50)).json())
+    assert api.get("analysis/latest").json()["warnings"] == ["no prices for TLT"]
+
+
+def test_unreadable_saved_analysis_is_ignored(api, tmp_path):
+    file = DataPaths(tmp_path / "data").latest_analysis
+    file.parent.mkdir()
+    file.write_text('{"from": "an older version"}')
+    assert api.get("analysis/latest").json() is None
+
+
+@pytest.mark.parametrize("portfolio", [
+    {"unit": "percent", "holdings": []},
+    {"unit": "percent", "holdings": [{"symbol": "SPY", "amount": 60}, {"symbol": "TLT", "amount": 60}]},
+    {"unit": "percent", "holdings": [{"symbol": "SPY", "amount": 10}, {"symbol": "SPY", "amount": 10}]},
+    {"unit": "usd", "holdings": [{"symbol": "SPY", "amount": -5}]},
+    {"unit": "usd", "holdings": [{"symbol": "SPY", "amount": 5}], "total_usd": 10},
+])
+def test_bad_portfolios_are_rejected(api, portfolio):
+    assert api.post("analysis", json={"portfolio": portfolio}).status_code == 422
+
+
+def test_training_on_the_holdings_closes_the_forecast_gap(api):
+    job = finished(api, api.post("jobs/train", json={}).json())
+    assert job["status"] == "succeeded", job["error"]
+
+    finished(api, api.post("analysis", json=percent(SPY=50, OLD=50)).json())
+    gap = api.get("analysis/latest").json()["forecast_gap"]
+    assert (gap["uncovered"], gap["can_train"], gap["limited_by"]) == (["OLD"], True, "OLD")
+
+    time.sleep(1)  # versions are named by the second, and this toy training is faster than that
+    job = finished(api, api.post("jobs/train", json={"holdings": ["SPY", "OLD"]}).json())
+    assert job["status"] == "succeeded", job["error"]
+    finished(api, api.post("analysis", json=percent(SPY=50, OLD=50)).json())
+    saved = api.get("analysis/latest").json()
+    assert saved["forecast_gap"] is None
+    assert [f["horizon_days"] for f in saved["forecast"]["annualized_volatility"]] == [1, 5]
+
+
+def test_a_young_holding_cannot_be_trained_on(api):
+    finished(api, api.post("analysis", json=percent(SPY=50, NEW=50)).json())
+    gap = api.get("analysis/latest").json()["forecast_gap"]
+    assert (gap["limited_by"], gap["can_train"]) == ("NEW", False)
+
+
+def test_problems_are_grouped():
+    issues = {"SPY": "couldn't reach Tiingo", "TLT": "couldn't reach Tiingo", "X": "no prices for X"}
+    assert describe(issues) == ("couldn't reach Tiingo (SPY, TLT)", "no prices for X")
+
+
+# ---- the web page ----
+
+
+def test_serves_the_built_page_beside_the_api(tmp_path):
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "index.html").write_text("<title>mra</title>")
+    client = TestClient(create_app(DataPaths(tmp_path / "data"), ui_dist=ui))
+    assert "mra" in client.get("/").text
+    assert client.get("/api/v1/health").json()["data_through"] is None
 
 
 # ---- layering ----

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from mra.api import schemas
 from mra.api.deps import LakeDep, RegistryDep, rejects_bad_input
-from mra.ml.forecast import NO_CHAMPIONS, forecast_portfolio
+from mra.ml.forecast import NO_CHAMPIONS, Forecast, forecast_portfolio
 from mra.ml.registry import VersionRef
 
 router = APIRouter(prefix="/volatility", tags=["volatility"])
@@ -21,7 +21,10 @@ def create_forecast(
     known_at = body.known_at or datetime.now(UTC)
     with rejects_bad_input():
         forecast = forecast_portfolio(conn, registry, body.weights, known_at)
+    return to_response(forecast, known_at)
 
+
+def to_response(forecast: Forecast, known_at: datetime) -> schemas.ForecastResponse:
     return schemas.ForecastResponse(
         data_through=forecast.as_of.item(),
         known_at=known_at,

@@ -16,3 +16,19 @@ def load_dotenv(path: Path) -> None:
         key, value = line.split("=", 1)
         if value.strip():
             os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+def save_env(path: Path, key: str, value: str) -> None:
+    """Set one variable in the .env file and in this process. Other lines are kept."""
+    lines = path.read_text().splitlines() if path.is_file() else []
+    matches = [i for i, line in enumerate(lines) if line.split("=", 1)[0].strip() == key and "=" in line]
+    if matches:
+        lines[matches[0]] = f"{key}={value}"
+    else:
+        lines.append(f"{key}={value}")
+
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.touch(mode=0o600)  # it holds a secret: owner only, from the start
+    tmp.write_text("\n".join(lines) + "\n")
+    tmp.replace(path)
+    os.environ[key] = value

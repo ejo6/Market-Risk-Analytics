@@ -9,7 +9,8 @@ import pyarrow as pa
 import pytest
 
 from mra.ingest.meta import Meta
-from mra.ingest.providers.tiingo import RateLimited, TiingoProvider
+from mra.ingest.providers.base import ProviderError
+from mra.ingest.providers.tiingo import RateLimited, TiingoProvider, check_key
 from mra.ingest.ratelimit import SlidingWindowLimiter
 from mra.ingest.run import ingest_daily
 from mra.paths import DataPaths
@@ -87,6 +88,25 @@ def test_unknown_ticker_raises_http_error():
     body = b'{"detail": "Error: Ticker \'NOPE\' not found"}'
     with pytest.raises(httpx.HTTPStatusError):
         make_provider(Recorder(status=404, body=body)).fetch_daily("NOPE", None)
+
+
+@pytest.mark.parametrize("status, message", [(404, "no prices for SPY"), (401, "rejected the API key")])
+def test_refusals_are_recorded_in_plain_words(tmp_path, status, message):
+    with Meta(tmp_path / "meta.sqlite") as meta:
+        run_id = ingest_daily(["SPY"], make_provider(Recorder(status=status, body=b"")), DataPaths(tmp_path), meta)
+        assert meta.issues(run_id) == [("SPY", "error", f"Tiingo {'has ' if status == 404 else ''}{message}")]
+
+
+@pytest.mark.parametrize("status, ok", [(200, True), (401, False), (403, False), (500, False)])
+def test_check_key(status, ok):
+    rec = Recorder(status=status, body=b"{}")
+    client = httpx.Client(transport=httpx.MockTransport(rec))
+    if ok:
+        check_key("abc123", client)
+    else:
+        with pytest.raises(ProviderError):
+            check_key("abc123", client)
+    assert rec.requests[0].headers["Authorization"] == "Token abc123"
 
 
 # -- parse_daily --

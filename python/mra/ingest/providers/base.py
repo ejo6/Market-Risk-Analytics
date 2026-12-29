@@ -3,6 +3,10 @@ from datetime import date
 from typing import Protocol
 import pyarrow as pa
 
+class ProviderError(Exception):
+    """The provider refused a request. The message is written for the user."""
+
+
 # DTO for results (immutable)
 @dataclass(frozen=True)
 class FetchResult:

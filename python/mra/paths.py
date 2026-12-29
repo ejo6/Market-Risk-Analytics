@@ -9,6 +9,7 @@ Layout:
     lake/<table>/                                            Parquet, append-only
     snapshots/<hash>.json                                    dataset manifests
     models/<name>/<version>/                                 ONNX + metrics
+    analysis/latest.json                                     the last portfolio analysis
     meta.sqlite                                              watermarks, runs, universe
 """
 
@@ -56,6 +57,10 @@ class DataPaths:
     @property
     def meta_db(self) -> Path:
         return self.root / "meta.sqlite"
+
+    @property
+    def latest_analysis(self) -> Path:
+        return self.root / "analysis" / "latest.json"
 
     def raw_landing(self, provider: str, dataset: str, ingested_at: str) -> Path:
         """Directory for one immutable fetch. ingested_at is compact UTC, e.g. 20261116T000000Z (no colons, safe on every filesystem)."""

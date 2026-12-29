@@ -4,7 +4,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from mra.api.deps import LakeDep, Services, ServicesDep
+from mra.analysis import refresh, with_holdings
+from mra.api.deps import LakeDep, ProviderDep, Services, ServicesDep, get_provider
 from mra.api.schemas import IngestRequest, JobInfo, TrainRequest
 from mra.ingest.meta import Meta
 from mra.ingest.providers.base import PriceProvider
@@ -21,18 +22,19 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
 @router.post("/ingest", status_code=202)
-def start_ingest(body: IngestRequest, services: ServicesDep) -> JobInfo:
-    try:
-        provider = services.provider
-    except ValueError as e:  # no API key, or an unknown tier: the server's setup, not the request
-        raise HTTPException(409, str(e)) from e
+def start_ingest(body: IngestRequest, provider: ProviderDep, services: ServicesDep) -> JobInfo:
     symbols = list(dict.fromkeys(body.symbols))
     return services.jobs.submit("ingest", lambda: _ingest(symbols, provider, services.paths))
 
 
 @router.post("/train", status_code=202)
 def start_training(body: TrainRequest, services: ServicesDep, _: LakeDep) -> JobInfo:
-    return services.jobs.submit("train", lambda: _train(services, body.snapshot_id))
+    """With `holdings`, trains on them as well as the configured symbols, fetching prices first.
+    The gate then picks new champions, which replace the live ones."""
+    if body.snapshot_id and body.holdings:
+        raise HTTPException(422, "a snapshot already fixes the symbols; leave out holdings")
+    provider = get_provider(services) if body.holdings else None
+    return services.jobs.submit("train", lambda: _train(services, body.snapshot_id, body.holdings, provider))
 
 
 @router.get("")
@@ -56,8 +58,13 @@ def _ingest(symbols: list[str], provider: PriceProvider, paths: DataPaths) -> di
         return {"run": meta.run(run_id), "issues": issues}
 
 
-def _train(services: Services, snapshot_id: str | None) -> dict[str, Any]:
+def _train(
+    services: Services, snapshot_id: str | None, holdings: list[str], provider: PriceProvider | None
+) -> dict[str, Any]:
     config = load_config(services.train_config)
+    if provider:
+        config = with_holdings(config, holdings)
+        refresh(services.paths, provider, config.symbols)
     with connect_lake(services.paths) as conn:
         snapshot = Snapshot.resolve(conn, services.paths, config.symbols, snapshot_id)
         panel = load_panel(conn, snapshot, config.start)
